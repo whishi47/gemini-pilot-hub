@@ -45,6 +45,7 @@ When chatting with cloud AI in a browser or desktop app, the model is sandboxed 
 - **Multi-Agent Async Orchestrator**: Coordinates local CLI agents you explicitly enable via `dispatch_agent` (Codex, Claude Code, WorkBuddy, Antigravity, Gemini CLI, Cline, OpenCode, Aider, DSH, or any custom CLI), with concurrent task waiting (`any`/`all`), incremental log offsets, and shared `MEMORY.md` context.
 - **Zero Extra Admin UI Port**: Deliberately removes any web admin console port. All management is handled via CLI, 2-second hot-reloading `core/config.json`, and the auto-generated desktop shortcut **`Gemini Pilot Hub.cmd`**.
 - **Runaway Protection + Real Quota Visibility**: Built-in 5-minute sliding-window `rate-guard` with local recovery checkpoints; on Windows, `hud/widget.py` docks above `Gemini.exe` to show real 5h/7d remaining quotas and perform millisecond same-volume atomic account switching.
+- **Antigravity 额度不够用怎么办？把Gemini官方的额度利用起来，发挥订阅套餐的最大优势。**
 
 ### Supported Clients
 

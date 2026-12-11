@@ -45,6 +45,7 @@
 - **多 Agent 异步协作中枢**：通过 `dispatch_agent` 统一编排本机已安装且由你手动授权的 CLI 智能体（Claude Code、Codex、Cline、OpenCode、Aider、DSH、Antigravity、Gemini CLI 或任意自定义命令），支持多任务并发等待（`any`/`all`）、增量日志流与共享 `MEMORY.md` 记忆。
 - **零额外管理端口**：不开放网页后台端口，所有运维操作通过命令行、热重载 `core/config.json` 与桌面一键生成的 **`Gemini Pilot Hub.cmd`** 完成，显著缩小本地暴露面。
 - **长对话防失控 + 真实额度可视**：服务端内置 5 分钟滑动窗口负载门阀（`rate-guard`）与本地检查点恢复；Windows 端提供 `hud/widget.py` 单层玻璃浮窗，紧贴 `Gemini.exe` 顶部实时展示 5 小时 / 每周真实余量并支持同盘毫秒级原子切号。
+- **Antigravity 额度不够用怎么办？把Gemini官方的额度利用起来，发挥订阅套餐的最大优势。**
 
 ### 支持的客户端形态
 
