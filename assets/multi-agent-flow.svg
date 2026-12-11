@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 680" width="1280" height="680" role="img" aria-label="Gemini Pilot Hub End-to-End Request and Multi-Agent Orchestration Flow">
+  <defs>
+    <linearGradient id="flowBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#f1f5f9"/>
+    </linearGradient>
+    <linearGradient id="hubHeader" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#0d9488"/>
+    </linearGradient>
+    <filter id="shadow2" x="-4%" y="-6%" width="108%" height="116%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/>
+    </marker>
+    <marker id="arrSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <style>
+    .t-h1 { font: 700 26px "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #0f172a; }
+    .t-sub { font: 400 13.5px "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #475569; }
+    .t-box { font: 700 14px "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #0f172a; }
+    .t-box-w { font: 700 14px "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #ffffff; }
+    .t-item { font: 500 12px "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #334155; }
+    .t-muted { font: 400 11.5px "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #64748b; }
+    .t-badge { font: 700 11px "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #ffffff; }
+    .t-step { font: 700 12.5px "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; fill: #0f172a; }
+  </style>
+
+  <rect width="1280" height="680" rx="18" fill="url(#flowBg)"/>
+
+  <!-- Header -->
+  <text x="36" y="48" class="t-h1">端到端请求流转与多 Agent 并发编排机制</text>
+  <text x="36" y="72" class="t-sub">主控 AI 拆解任务 → 穿透鉴权 → 工具路由 / 异步任务池并发派单 → 多智能体与本机引擎执行 → 脱敏回传</text>
+
+  <!-- ==================== LEFT: CLIENTS ==================== -->
+  <rect x="36" y="130" width="232" height="390" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3" filter="url(#shadow2)"/>
+  <text x="56" y="160" class="t-box">云端与本地 AI 客户端</text>
+  <text x="56" y="180" class="t-muted">作为“总控大脑”规划任务</text>
+
+  <rect x="54" y="200" width="196" height="82" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="68" y="226" class="t-box">Gemini 网页 / 桌面端</text>
+  <text x="68" y="248" class="t-item">通过 Streamable HTTP</text>
+  <text x="68" y="266" class="t-muted">发送 MCP JSON-RPC 请求</text>
+
+  <rect x="54" y="298" width="196" height="82" rx="10" fill="#eef2ff" stroke="#a5b4fc"/>
+  <text x="68" y="324" class="t-box">IDE MCP 客户端</text>
+  <text x="68" y="346" class="t-item">Cursor / Claude / VS Code</text>
+  <text x="68" y="364" class="t-muted">通过 --stdio 管道零延迟调用</text>
+
+  <rect x="54" y="396" width="196" height="82" rx="10" fill="#f0fdfa" stroke="#5eead4"/>
+  <text x="68" y="422" class="t-box">手机端 / 远程终端</text>
+  <text x="68" y="444" class="t-item">在外遥控家中开发机</text>
+  <text x="68" y="462" class="t-muted">随时巡检构建与任务进度</text>
+
+  <!-- Step 1 Arrow -->
+  <rect x="292" y="276" width="32" height="22" rx="6" fill="#2563eb"/>
+  <text x="308" y="291" text-anchor="middle" class="t-badge">01</text>
+  <text x="332" y="291" class="t-step">HTTPS 隧道 / stdio</text>
+  <line x1="268" y1="310" x2="412" y2="310" stroke="#2563eb" stroke-width="2.5" marker-end="url(#arrBlue)"/>
+  <text x="340" y="330" text-anchor="middle" class="t-muted">JSON-RPC (tools/call)</text>
+
+  <!-- ==================== CENTER: PILOT CORE ENGINE ==================== -->
+  <rect x="418" y="108" width="340" height="430" rx="18" fill="#ffffff" stroke="#2563eb" stroke-width="1.8" filter="url(#shadow2)"/>
+  <rect x="418" y="108" width="340" height="44" rx="18" fill="url(#hubHeader)"/>
+  <rect x="418" y="132" width="340" height="20" fill="url(#hubHeader)"/>
+  <text x="588" y="136" text-anchor="middle" class="t-box-w">GEMINI PILOT CORE ENGINE（本机中枢）</text>
+
+  <!-- Step 2 Box -->
+  <rect x="438" y="172" width="300" height="148" rx="12" fill="#f8fafc" stroke="#10b981" stroke-width="1.3"/>
+  <rect x="452" y="186" width="30" height="22" rx="6" fill="#0d9488"/>
+  <text x="467" y="201" text-anchor="middle" class="t-badge">02</text>
+  <text x="492" y="202" class="t-box">鉴权、边界与负载门阀</text>
+  <text x="454" y="230" class="t-item">• OAuth 2.1 + PKCE + PIN / SecretPath 校验</text>
+  <text x="454" y="252" class="t-item">• PathPolicy：AllowedRoots + 敏感文件黑名单</text>
+  <text x="454" y="274" class="t-item">• 5 分钟 rate-guard 滑动窗口熔断防失控</text>
+  <text x="454" y="296" class="t-item">• JSONL 审计日志 + 60s 写入防重回执</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="588" y1="320" x2="588" y2="346" stroke="#0d9488" stroke-width="2" marker-end="url(#arrTeal)"/>
+
+  <!-- Step 3 Box -->
+  <rect x="438" y="352" width="300" height="164" rx="12" fill="#f8fafc" stroke="#3b82f6" stroke-width="1.3"/>
+  <rect x="452" y="366" width="30" height="22" rx="6" fill="#2563eb"/>
+  <text x="467" y="381" text-anchor="middle" class="t-badge">03</text>
+  <text x="492" y="382" class="t-box">工具路由与异步任务池</text>
+  <text x="454" y="410" class="t-item">• 49 个带 annotations 注解工具统一分发</text>
+  <text x="454" y="432" class="t-item">• TaskRegistry：多进程并发池 + 增量日志偏移</text>
+  <text x="454" y="454" class="t-item">• wait_task(taskIds, any|all) 统一收敛结果</text>
+  <text x="454" y="476" class="t-item">• ConfigManager 2 秒热重载 + 共享 MEMORY.md</text>
+  <text x="454" y="498" class="t-item">• 超时自动按进程树（taskkill /T）强回收</text>
+
+  <!-- Step 4 Branching Arrows -->
+  <rect x="774" y="292" width="30" height="22" rx="6" fill="#4f46e5"/>
+  <text x="789" y="307" text-anchor="middle" class="t-badge">04</text>
+  <text x="810" y="307" class="t-step">并发派发与执行</text>
+
+  <path d="M 758 414 L 822 414 L 822 224 L 872 224" fill="none" stroke="#4f46e5" stroke-width="2.2" marker-end="url(#arrBlue)"/>
+  <path d="M 758 434 L 822 434 L 822 472 L 872 472" fill="none" stroke="#0d9488" stroke-width="2.2" marker-end="url(#arrTeal)"/>
+
+  <!-- ==================== RIGHT TOP: MULTI-AGENT ==================== -->
+  <rect x="878" y="108" width="366" height="252" rx="16" fill="#ffffff" stroke="#818cf8" stroke-width="1.4" filter="url(#shadow2)"/>
+  <text x="898" y="138" class="t-box">多智能体并发协作（dispatch_agent）</text>
+  <text x="898" y="158" class="t-muted">所有外部 CLI 均需用户显式开启，子进程隔离运行</text>
+
+  <rect x="898" y="174" width="104" height="72" rx="10" fill="#eef2ff" stroke="#818cf8"/>
+  <text x="950" y="206" text-anchor="middle" class="t-box">Codex CLI</text>
+  <text x="950" y="226" text-anchor="middle" class="t-muted">代码重构主力</text>
+
+  <rect x="1012" y="174" width="106" height="72" rx="10" fill="#fdf2f8" stroke="#f472b6"/>
+  <text x="1065" y="206" text-anchor="middle" class="t-box">Claude Code</text>
+  <text x="1065" y="226" text-anchor="middle" class="t-muted">复杂架构分析</text>
+
+  <rect x="1128" y="174" width="100" height="72" rx="10" fill="#ecfdf5" stroke="#34d399"/>
+  <text x="1178" y="206" text-anchor="middle" class="t-box">WorkBuddy</text>
+  <text x="1178" y="226" text-anchor="middle" class="t-muted">自定义 Agent</text>
+
+  <rect x="898" y="260" width="104" height="72" rx="10" fill="#eff6ff" stroke="#60a5fa"/>
+  <text x="950" y="292" text-anchor="middle" class="t-box">Antigravity</text>
+  <text x="950" y="312" text-anchor="middle" class="t-muted">agy.exe 全权限</text>
+
+  <rect x="1012" y="260" width="106" height="72" rx="10" fill="#fefce8" stroke="#facc15"/>
+  <text x="1065" y="292" text-anchor="middle" class="t-box">Gemini CLI</text>
+  <text x="1065" y="312" text-anchor="middle" class="t-muted">仓库文档/速查</text>
+
+  <rect x="1128" y="260" width="100" height="72" rx="10" fill="#f5f3ff" stroke="#a78bfa"/>
+  <text x="1178" y="292" text-anchor="middle" class="t-box">其他 CLI</text>
+  <text x="1178" y="312" text-anchor="middle" class="t-muted">Cline/OpenCode</text>
+
+  <!-- ==================== RIGHT BOTTOM: LOCAL EXECUTION ==================== -->
+  <rect x="878" y="378" width="366" height="178" rx="16" fill="#ffffff" stroke="#5eead4" stroke-width="1.4" filter="url(#shadow2)"/>
+  <text x="898" y="408" class="t-box">本机原生引擎直连执行</text>
+
+  <rect x="898" y="422" width="326" height="36" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="912" y="445" class="t-item">文件 / 批量引擎 / Shell / Script / Git（含自动备份回滚）</text>
+
+  <rect x="898" y="466" width="326" height="36" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="912" y="489" class="t-item">Chrome DevTools (9222) &amp; CUA 登录态浏览器控制</text>
+
+  <rect x="898" y="510" width="326" height="36" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="912" y="533" class="t-item">Windows UIA 无障碍操控 / 离线 WinRT OCR / 模板找图</text>
+
+  <!-- ==================== STEP 5 RETURN LOOP ==================== -->
+  <path d="M 1060 556 L 1060 612 L 152 612 L 152 526" fill="none" stroke="#475569" stroke-width="2.2" marker-end="url(#arrSlate)"/>
+  <rect x="438" y="598" width="32" height="22" rx="6" fill="#475569"/>
+  <text x="454" y="613" text-anchor="middle" class="t-badge">05</text>
+  <rect x="476" y="594" width="364" height="30" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="658" y="614" text-anchor="middle" class="t-step">Secret Shield 全量密钥脱敏 → 结构化 JSON-RPC 回传</text>
+  <text x="658" y="644" text-anchor="middle" class="t-muted">自动抹除 API Key / Token / Bearer / 私钥，超长日志溢出落盘至 tmp_captures/spills/</text>
+</svg>

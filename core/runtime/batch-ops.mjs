@@ -1,0 +1,371 @@
+// Gemini Pilot Hub - 批量任务引擎。
+// SPDX-License-Identifier: AGPL-3.0-only
+import fs from "node:fs";
+import path from "node:path";
+
+import { runCapturedCommand, archiveOriginalText, locateTrimmedBlock, alignIndentation, guessNearestLine } from "./fs-ops.mjs";
+import { buildCodeSkeleton, locatePaths, ripgrepScan, scanTextMatches } from "./search-ops.mjs";
+import { accessSharedMemory } from "./memory-vision.mjs";
+
+class QuotaAllocator {
+  constructor(total, { minQuota = 0 } = {}) {
+    this.total = Math.max(0, total);
+    this.minQuota = minQuota;
+    this.quotas = new Map();
+  }
+
+  allocate(entries, sizeOf) {
+    const sizes = entries.map((entry) => Math.max(0, sizeOf(entry)));
+    const sum = sizes.reduce((a, b) => a + b, 0);
+    if (sum <= this.total) {
+      entries.forEach((entry, index) => this.quotas.set(entry, sizes[index]));
+      return this.quotas;
+    }
+    const ordered = entries.map((entry, index) => ({ entry, size: sizes[index] })).sort((a, b) => a.size - b.size);
+    let remaining = this.total;
+    ordered.forEach(({ entry, size }, index) => {
+      const slots = ordered.length - index;
+      const fair = Math.max(this.minQuota, Math.floor(remaining / slots));
+      const quota = Math.min(size, fair);
+      this.quotas.set(entry, Math.max(0, quota));
+      remaining -= quota;
+    });
+    return this.quotas;
+  }
+
+  quotaFor(entry) {
+    return this.quotas.get(entry) ?? 0;
+  }
+}
+
+class BatchPatchPlanner {
+  constructor(resolveAllowedPath) {
+    this.resolve = resolveAllowedPath;
+    this.fold = process.platform === "win32" ? (value) => value.toLowerCase() : (value) => value;
+    this.states = new Map();
+    this.details = [];
+  }
+
+  #stateFor(filePath) {
+    const resolved = this.resolve(filePath);
+    const key = this.fold(resolved);
+    if (this.states.has(key)) return this.states.get(key);
+    const buffer = fs.readFileSync(resolved);
+    const bom = buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf;
+    const text = (bom ? buffer.subarray(3) : buffer).toString("utf8");
+    const state = {
+      filePath: resolved,
+      original: buffer,
+      bom,
+      crlf: text.includes("\r\n"),
+      text: text.replace(/\r\n/g, "\n"),
+      bytesBefore: buffer.length,
+      edits: 0
+    };
+    this.states.set(key, state);
+    return state;
+  }
+
+  plan(edits) {
+    if (!Array.isArray(edits) || !edits.length) throw new Error("edits 数组不能为空。");
+    if (edits.length > 20) throw new Error("单次 batch_edit 最多支持 20 项编辑。");
+
+    edits.forEach((edit, index) => {
+      if (!edit || typeof edit.target !== "string" || !edit.target) {
+        throw new Error(`第 ${index + 1} 项编辑的 target 必须是非空字符串。`);
+      }
+      const state = this.#stateFor(edit.filePath);
+      const target = edit.target.replace(/\r\n/g, "\n");
+      const replacement = String(edit.replacement ?? "").replace(/\r\n/g, "\n");
+      const parts = state.text.split(target);
+      const hits = parts.length - 1;
+      let mode = "exact";
+
+      if (hits === 0) {
+        if (edit.fuzzyMatch !== false && !edit.replaceAll) {
+          const fuzzy = locateTrimmedBlock(state.text, target);
+          if (fuzzy.matches.length !== 1) {
+            const hint = guessNearestLine(state.text, target);
+            const note = hint ? ` 最近行 #${hint.line}（${Math.round(hint.score * 100)}%）：${hint.preview}` : "";
+            throw new Error(`第 ${index + 1} 项编辑（${state.filePath}）未找到目标文本。${note} 原子批次已中止。`);
+          }
+          const start = fuzzy.matches[0];
+          const anchor = fuzzy.targetLines.findIndex((line) => line.trim().length);
+          const reference = anchor < 0 ? 0 : anchor;
+          const shifted = alignIndentation(replacement, fuzzy.rawLines[start + reference] || "", fuzzy.targetLines[reference] || "");
+          state.text = [...fuzzy.rawLines.slice(0, start), ...shifted.split("\n"), ...fuzzy.rawLines.slice(start + fuzzy.targetLines.length)].join("\n");
+          mode = "fuzzy-whitespace";
+        } else {
+          throw new Error(`第 ${index + 1} 项编辑（${state.filePath}）未找到目标文本。原子批次已中止。`);
+        }
+      } else if (hits > 1 && !edit.replaceAll) {
+        throw new Error(`第 ${index + 1} 项编辑（${state.filePath}）匹配 ${hits} 次；请补充上下文或设置 replaceAll=true。`);
+      } else {
+        state.text = edit.replaceAll ? parts.join(replacement) : parts[0] + replacement + parts.slice(1).join(target);
+      }
+      state.edits += 1;
+      this.details.push({ index: index + 1, filePath: state.filePath, matchMode: mode, replacedCount: edit.replaceAll ? hits : 1 });
+    });
+    return [...this.states.values()];
+  }
+
+  encode(state) {
+    const body = state.crlf ? state.text.replace(/\n/g, "\r\n") : state.text;
+    const payload = Buffer.from(body, "utf8");
+    return state.bom ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), payload]) : payload;
+  }
+
+  commit(dryRun) {
+    const written = [];
+    const summaries = [];
+    try {
+      for (const state of this.states.values()) {
+        const output = this.encode(state);
+        if (!dryRun) {
+          written.push({ filePath: state.filePath, original: state.original, backup: archiveOriginalText(state.filePath, state.original) });
+          fs.writeFileSync(state.filePath, output);
+        }
+        const latest = written[written.length - 1];
+        summaries.push({
+          filePath: state.filePath,
+          editsApplied: state.edits,
+          preservedEol: state.crlf ? "CRLF" : "LF",
+          preservedBom: state.bom,
+          bytesBefore: state.bytesBefore,
+          bytesAfter: output.length,
+          ...(latest?.backup ? { backupPath: latest.backup } : {})
+        });
+      }
+    } catch (error) {
+      let restored = 0;
+      for (const item of written.reverse()) {
+        try { fs.writeFileSync(item.filePath, item.original); restored++; } catch {}
+      }
+      throw new Error(`批量写入失败（${error?.message || error}）；已回滚 ${restored}/${written.length} 个文件。`);
+    }
+    return { ok: true, dryRun, totalEdits: this.details.length, files: summaries, details: this.details };
+  }
+}
+
+class SearchAggregator {
+  static shrink(kind, data, quota) {
+    const full = { kind, ok: true, ...data };
+    if (JSON.stringify(full).length <= quota) return { item: full, size: JSON.stringify(full).length };
+    const reduced = { ...data, truncated: true };
+    if (kind === "grep" && Array.isArray(data.matches)) {
+      const kept = [];
+      let used = 220;
+      for (const match of data.matches) {
+        if (used + match.length + 4 > quota && kept.length) break;
+        kept.push(match);
+        used += match.length + 4;
+      }
+      reduced.matches = kept;
+      reduced.matchCount = kept.length;
+      reduced.totalMatchesBeforeQuota = data.matches.length;
+    } else if (kind === "find" && Array.isArray(data.files)) {
+      const kept = [];
+      let used = 220;
+      for (const file of data.files) {
+        if (used + file.length + 4 > quota && kept.length) break;
+        kept.push(file);
+        used += file.length + 4;
+      }
+      reduced.files = kept;
+      reduced.count = kept.length;
+      reduced.totalFilesBeforeQuota = data.files.length;
+    } else if (kind === "git" && typeof data.output === "string") {
+      reduced.output = data.output.slice(0, Math.max(120, quota - 180)) + "\n... [配额截断]";
+    }
+    const item = { kind, ok: true, ...reduced };
+    return { item, size: JSON.stringify(item).length };
+  }
+
+  static async query(item, resolveAllowedPath, rgPath) {
+    const rootDir = resolveAllowedPath(item.rootDir);
+    if (item.kind === "grep") {
+      if (!item.query) throw new Error("grep 查询必须提供 query。");
+      const options = {
+        rootDir,
+        query: item.query,
+        isRegex: Boolean(item.isRegex),
+        caseSensitive: Boolean(item.caseSensitive),
+        fileGlob: item.fileGlob || "*",
+        maxResults: item.maxResults || 40,
+        contextLines: item.contextLines || 0,
+        filesOnly: Boolean(item.filesOnly)
+      };
+      return (rgPath && !options.contextLines ? ripgrepScan({ rgPath, ...options }) : null) || scanTextMatches(options);
+    }
+    if (item.kind === "find") {
+      return locatePaths({ rootDir, pattern: item.pattern || "*", maxResults: item.maxResults || 60 });
+    }
+    if (item.kind === "git") {
+      const mode = item.mode || "status";
+      const args = ["-C", rootDir];
+      if (mode === "status") args.push("status", "--short", "-b");
+      else if (mode === "diff_stat") args.push("diff", "--stat");
+      else if (mode === "log") args.push("log", `-n${Math.min(20, item.maxResults || 10)}`, "--oneline");
+      else throw new Error(`不支持的 git 模式：${mode}`);
+      const { stdout } = await runCapturedCommand("git", args, { cwd: rootDir, timeout: 10000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+      return { rootDir, mode, output: (stdout || "").trim() };
+    }
+    throw new Error(`不支持的批量查询类型：${item.kind}`);
+  }
+}
+
+class SnapshotBuilder {
+  static async build(projectDir, { memoryPath, sidecarPath, maxChars }) {
+    if (!fs.existsSync(projectDir)) throw new Error(`项目目录不存在：${projectDir}`);
+    const projectName = path.basename(projectDir);
+    const topLevel = fs.readdirSync(projectDir, { withFileTypes: true }).slice(0, 50)
+      .map((entry) => entry.isDirectory() ? `${entry.name}/` : entry.name);
+
+    let git = null;
+    if (fs.existsSync(path.join(projectDir, ".git"))) {
+      try {
+        const [status, log] = await Promise.all([
+          runCapturedCommand("git", ["-C", projectDir, "status", "--short", "-b"], { timeout: 5000 }),
+          runCapturedCommand("git", ["-C", projectDir, "log", "-n5", "--oneline"], { timeout: 5000 })
+        ]);
+        git = {
+          status: (status.stdout || "").trim().split(/\r?\n/).slice(0, 25),
+          recentCommits: (log.stdout || "").trim().split(/\r?\n/).filter(Boolean)
+        };
+      } catch {}
+    }
+
+    let pkg = null;
+    const manifest = path.join(projectDir, "package.json");
+    if (fs.existsSync(manifest)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(manifest, "utf8").replace(/^\uFEFF/, ""));
+        pkg = { name: parsed.name, version: parsed.version, type: parsed.type, scripts: parsed.scripts || {} };
+      } catch {}
+    }
+
+    const excerpt = (name, lines = 50) => {
+      const target = path.join(projectDir, name);
+      if (!fs.existsSync(target)) return null;
+      try { return fs.readFileSync(target, "utf8").split(/\r?\n/).slice(0, lines).join("\n").slice(0, 2500); } catch { return null; }
+    };
+    const docs = {};
+    for (const name of ["AGENTS.md", "README.md", "CLAUDE.md"]) {
+      const value = excerpt(name, 45);
+      if (value) docs[name] = value;
+    }
+
+    let memoryHits = [];
+    try {
+      const memory = accessSharedMemory({ action: "search", query: projectName, memoryPath, sidecarPath });
+      memoryHits = (memory.matches || []).slice(0, 15);
+    } catch {}
+
+    const snapshot = { projectDir, projectName, topLevel, git, packageJson: pkg, docs, memoryHits };
+    if (JSON.stringify(snapshot).length > maxChars) {
+      snapshot.docs = Object.fromEntries(Object.entries(docs).map(([key, value]) => [key, value.slice(0, 800)]));
+    }
+    return snapshot;
+  }
+}
+
+export function readManyFiles(items, resolveAllowedPath, { maxTotalChars = 16000 } = {}) {
+  const prepared = items.slice(0, 10).map((item) => {
+    try {
+      const resolved = resolveAllowedPath(item.filePath);
+      const start = Math.max(1, item.startLine || 1);
+      const end = Math.max(start, item.endLine || start + 120);
+      const lines = fs.readFileSync(resolved, "utf8").split(/\r?\n/);
+      const body = lines.slice(start - 1, end).map((line, index) => `${start + index}: ${line}`).join("\n");
+      return { ok: true, filePath: resolved, startLine: start, endLine: Math.min(end, lines.length), totalLines: lines.length, body };
+    } catch (error) {
+      return { ok: false, filePath: item.filePath, error: error.message };
+    }
+  });
+  const allocator = new QuotaAllocator(maxTotalChars).allocate(prepared.filter((item) => item.ok), (item) => item.body.length);
+  let used = 0;
+  const results = prepared.map((entry) => {
+    if (!entry.ok) return entry;
+    const quota = allocator.get(entry) ?? 0;
+    let content = entry.body;
+    let truncated = false;
+    if (entry.body.length > quota) {
+      truncated = true;
+      const limit = Math.max(80, quota);
+      let cut = entry.body.slice(0, limit);
+      const breakAt = cut.lastIndexOf("\n");
+      if (breakAt > Math.floor(limit * 0.75)) cut = cut.slice(0, breakAt);
+      content = `${cut}\n... [公平配额截断：保留 ${cut.length}/${entry.body.length} 字符]`;
+    }
+    used += content.length;
+    return { ok: true, filePath: entry.filePath, startLine: entry.startLine, endLine: entry.endLine, totalLines: entry.totalLines, truncated, content };
+  });
+  return { count: results.length, maxTotalChars, totalReturnedChars: used, results };
+}
+
+export function patchManyFiles(edits, resolveAllowedPath, { dryRun = false } = {}) {
+  const planner = new BatchPatchPlanner(resolveAllowedPath);
+  planner.plan(edits);
+  return planner.commit(dryRun);
+}
+
+export function outlineManyFiles(filePaths, resolveAllowedPath, { maxItemsPerFile = 60, maxTotalChars = 16000 } = {}) {
+  const prepared = filePaths.map((rawPath) => {
+    try {
+      return { ok: true, res: buildCodeSkeleton(resolveAllowedPath(rawPath), { maxItems: maxItemsPerFile, maxChars: maxTotalChars }) };
+    } catch (error) {
+      return { ok: false, filePath: rawPath, error: error?.message || String(error) };
+    }
+  });
+  const allocator = new QuotaAllocator(maxTotalChars, { minQuota: 80 })
+    .allocate(prepared.filter((entry) => entry.ok), (entry) => (entry.res.outline || "").length);
+  let used = 0;
+  let truncatedCount = 0;
+  const results = prepared.map((entry) => {
+    if (!entry.ok) return entry;
+    const quota = allocator.get(entry) ?? 0;
+    let outline = entry.res.outline || "";
+    let truncated = Boolean(entry.res.truncated);
+    if (outline.length > quota) {
+      truncated = true;
+      let cut = outline.slice(0, quota);
+      const breakAt = cut.lastIndexOf("\n");
+      if (breakAt > Math.floor(quota * 0.7)) cut = cut.slice(0, breakAt);
+      outline = `${cut}\n... [大纲配额截断]`;
+    }
+    if (truncated) truncatedCount++;
+    used += outline.length;
+    return { ok: true, ...entry.res, truncated, outline };
+  });
+  return { count: results.length, usedChars: used, maxTotalChars, truncatedCount, results };
+}
+
+export async function searchManyQueries(queries, resolveAllowedPath, { maxTotalChars = 16000, rgPath = null } = {}) {
+  const prepared = [];
+  for (const query of queries) {
+    try {
+      const data = await SearchAggregator.query(query, resolveAllowedPath, rgPath);
+      prepared.push({ ok: true, kind: query.kind, data, rawSize: JSON.stringify({ kind: query.kind, ok: true, ...data }).length });
+    } catch (error) {
+      const failed = { kind: query.kind, ok: false, error: error?.message || String(error) };
+      prepared.push({ ok: false, kind: query.kind, errObj: failed, rawSize: JSON.stringify(failed).length });
+    }
+  }
+  const allocator = new QuotaAllocator(maxTotalChars, { minQuota: 300 })
+    .allocate(prepared.filter((entry) => entry.ok), (entry) => entry.rawSize);
+  let used = 0;
+  const results = prepared.map((entry) => {
+    if (!entry.ok) {
+      used += entry.rawSize;
+      return entry.errObj;
+    }
+    const reduced = SearchAggregator.shrink(entry.kind, entry.data, allocator.get(entry) ?? maxTotalChars);
+    used += reduced.size;
+    return reduced.item;
+  });
+  return { count: results.length, usedChars: used, maxTotalChars, results };
+}
+
+export async function assembleProjectSnapshot(projectDir, options = {}) {
+  return SnapshotBuilder.build(projectDir, { maxChars: 14000, ...options });
+}
