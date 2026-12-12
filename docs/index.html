@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-    <link rel="icon" href="./logo.svg" type="image/svg+xml" />
+    <link rel="icon" href="./media/gemini-pilot-logo.png" type="image/png" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -17,7 +17,7 @@
     <div class="site-shell">
       <header class="topbar">
         <a class="brand" href="#top" aria-label="Gemini Pilot Hub 首页">
-          <span class="brand-mark"><img src="./logo.svg" alt="" /></span>
+          <span class="brand-mark"><img src="./media/gemini-pilot-logo.png" alt="Gemini Pilot Hub" /></span>
           <span>GEMINI <b>PILOT</b> HUB</span>
         </a>
         <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">菜单</button>
@@ -35,18 +35,19 @@
       <main id="top">
         <section class="hero section-grid">
           <div class="hero-copy">
-            <div class="eyebrow"><span class="status-dot"></span> LOCAL-FIRST · MCP RUNTIME · v1.0.0</div>
+            <div class="eyebrow"><span class="status-dot"></span> LOCAL-FIRST · MCP RUNTIME · v2.0.0</div>
             <h1>让 Gemini<br /><em>真正进入</em>你的工程。</h1>
             <p class="hero-lede">Gemini Pilot Hub 把 Gemini 的网页端、桌面端和手机端，接到你自己的代码、浏览器与本地 Agent 集群。</p>
             <div class="hero-actions">
               <a class="button button-primary" href="#quick-start">开始接入 <span>↗</span></a>
               <a class="button button-ghost" href="#how-it-works">查看工作方式 <span>↓</span></a>
             </div>
-            <div class="hero-proof"><span class="proof-line"></span><span>50 个本地工具 · 0 个管理后台端口</span></div>
+            <div class="hero-proof"><span class="proof-line"></span><span>54 个本地工具 · 0 个管理后台端口</span></div>
           </div>
 
           <div class="hero-visual" aria-label="Gemini Pilot Hub 状态面板示意图">
             <div class="orb orb-one"></div><div class="orb orb-two"></div>
+            <img class="hero-art" src="./media/mcp-core.png" alt="" />
             <div class="command-window glass-card">
               <div class="window-chrome"><span></span><span></span><span></span><small>pilot-hub / live</small><div class="live-badge"><i></i> LIVE</div></div>
               <div class="window-body">
@@ -58,7 +59,7 @@
                 <div class="agent-stack"><div class="agent-label"><span>ACTIVE AGENTS</span><span>03 / 08</span></div><div class="agent-pills"><span><i class="agent-dot blue"></i> CODEx</span><span><i class="agent-dot pink"></i> CLAUDE</span><span><i class="agent-dot yellow"></i> GEMINI CLI</span></div></div>
               </div>
             </div>
-            <div class="floating-card floating-tools glass-card"><span class="float-icon blue-icon">⌘</span><div><b>50</b><small>LOCAL TOOLS</small></div></div>
+            <div class="floating-card floating-tools glass-card"><span class="float-icon blue-icon">⌘</span><div><b>54</b><small>LOCAL TOOLS</small></div></div>
             <div class="floating-card floating-secure glass-card"><span class="float-icon pink-icon">◈</span><div><b>OAUTH 2.1</b><small>SECRET SHIELD ON</small></div></div>
             <div class="crosshair crosshair-a"></div><div class="crosshair crosshair-b"></div>
           </div>
@@ -66,7 +67,7 @@
 
         <section class="ticker" aria-label="平台能力概览"><div class="ticker-track"><span>READ / WRITE CODE</span><b>✦</b><span>RUN LOCAL CHECKS</span><b>✦</b><span>ORCHESTRATE AGENTS</span><b>✦</b><span>CONTROL BROWSER</span><b>✦</b><span>READ / WRITE CODE</span><b>✦</b><span>RUN LOCAL CHECKS</span><b>✦</b></div></section>
 
-        <section class="stats-strip" aria-label="项目数据"><div><strong>50</strong><span>BUILT-IN TOOLS</span></div><div><strong>8</strong><span>TOOL DOMAINS</span></div><div><strong>5<span class="unit">MIN</span></strong><span>LOAD WINDOW</span></div><div><strong>0</strong><span>ADMIN PORTS</span></div></section>
+        <section class="stats-strip" aria-label="项目数据"><div><strong>54</strong><span>BUILT-IN TOOLS</span></div><div><strong>8</strong><span>TOOL DOMAINS</span></div><div><strong>5<span class="unit">MIN</span></strong><span>LOAD WINDOW</span></div><div><strong>0</strong><span>ADMIN PORTS</span></div></section>
 
         <section class="section capabilities" id="capabilities">
           <div class="section-heading"><div><span class="section-kicker">01 / CAPABILITIES</span><h2>一套中枢，<span>把手伸进本机。</span></h2></div><p>把聊天模型的思考力，接到本地工程的执行力。每个工具都能被审计、限制和组合。</p></div>
@@ -85,7 +86,7 @@
             <article class="toolkit-card glass-card"><div class="toolkit-card-head"><span class="tool-index purple-text">B</span><div><h3>任务与多 Agent</h3><small>10 TOOLS</small></div></div><p>把大型需求拆给不同编码 Agent，持续读取日志，统一等待和回收任务。</p><div class="tool-list"><span>dispatch_agent</span><span>dispatch_antigravity</span><span>wait_task</span><span>get_task_status</span><span>local_memory</span><span>cancel_task</span></div></article>
             <article class="toolkit-card glass-card"><div class="toolkit-card-head"><span class="tool-index pink-text">C</span><div><h3>浏览器与桌面</h3><small>17 TOOLS</small></div></div><p>从 Console 到桌面窗口，从 DevTools 到离线 OCR，打通真实电脑上的反馈。</p><div class="tool-list"><span>browser_devtools</span><span>browser_cua</span><span>desktop_click</span><span>desktop_type_text</span><span>desktop_ocr_find</span><span>vision_inspect</span></div></article>
           </div>
-          <div class="toolkit-foot"><span>LOAD_GUARD</span><span>FILE &amp; SEARCH</span><span>BATCH OPS</span><span>GIT</span><span>EXECUTION</span><span>AGENTS</span><span>BROWSER</span><span>DESKTOP</span><a href="https://github.com/whishi47/gemini-pilot-hub#50-个内置工具完整速查表" target="_blank" rel="noreferrer">查看完整工具表 ↗</a></div>
+          <div class="toolkit-foot"><span>LOAD_GUARD</span><span>FILE &amp; SEARCH</span><span>BATCH OPS</span><span>GIT</span><span>EXECUTION</span><span>AGENTS</span><span>BROWSER</span><span>DESKTOP</span><a href="https://github.com/whishi47/gemini-pilot-hub#54-个内置工具完整速查表" target="_blank" rel="noreferrer">查看完整工具表 ↗</a></div>
         </section>
 
         <section class="section workflow" id="how-it-works">
@@ -98,6 +99,12 @@
           <div class="trust-grid"><article class="trust-panel glass-card"><div class="trust-panel-title"><span class="feature-icon icon-cyan">◈</span><div><h3>Secret Shield</h3><small>OUTPUT HYGIENE</small></div></div><ul><li>自动识别并脱敏 API Key、Bearer Token、密码和私钥</li><li>允许的工作区由 allowedRoots 明确限定</li><li>敏感凭据文件默认被路径策略拦截</li><li>长日志溢出到本地 spill 文件，不撑爆对话上下文</li></ul></article><article class="trust-panel glass-card"><div class="trust-panel-title"><span class="feature-icon icon-purple">◌</span><div><h3>OAuth 2.1 + PIN</h3><small>ACCESS CONTROL</small></div></div><ul><li>SecretPath 常量时间比对，减少暴力尝试窗口</li><li>PKCE S256 和一次性 PIN 完成首次连接</li><li>刷新令牌防重放，服务端不开放额外管理后台</li><li>每个工具声明 read-only 或 destructive 行为边界</li></ul></article><article class="architecture-card glass-card"><div class="arch-label">RUNTIME LAYERS</div><div class="arch-layer"><span>01</span><b>CLIENT</b><small>Gemini · IDE · Mobile</small></div><div class="arch-layer"><span>02</span><b>GATEWAY</b><small>HTTP · OAuth · Load Guard</small></div><div class="arch-layer"><span>03</span><b>TOOLS</b><small>FS · Git · Browser · Desktop</small></div><div class="arch-layer"><span>04</span><b>AGENTS</b><small>Codex · Claude · Antigravity</small></div></article></div>
         </section>
 
+        <section class="section visual-explain" id="visual-explain">
+          <div class="section-heading"><div><span class="section-kicker">02.8 / VISUAL EXPLAINER</span><h2>看得见的架构，<span>才好协作。</span></h2></div><p>用三张图把入口、网关、本地工具和多 Agent 之间的关系讲清楚。</p></div>
+          <article class="visual-hero-card glass-card"><img src="./media/mcp-architecture.png" alt="Gemini Pilot Hub local runtime architecture" /><div class="visual-caption"><span>AI GENERATED / RUNTIME MAP</span><b>Gemini → Gateway → Local Tools → Agents</b></div></article>
+          <div class="visual-grid"><article class="visual-card glass-card"><img src="./media/architecture-layers.svg" alt="Gemini Pilot Hub architecture layers" /><div><span>ARCHITECTURE LAYERS</span><h3>五层链路</h3><p>从交互终端到本机执行器，每一层都能独立审计和替换。</p></div></article><article class="visual-card glass-card"><img src="./media/multi-agent-flow.svg" alt="Gemini Pilot Hub multi-agent flow" /><div><span>MULTI-AGENT FLOW</span><h3>并行协作</h3><p>主控 Agent 分派任务、收集日志，再把结果整理回对话。</p></div></article></div>
+        </section>
+
         <section class="section clients" id="clients"><div class="section-heading compact"><div><span class="section-kicker">03 / YOUR STACK</span><h2>你已经在用的端，<span>都能接上。</span></h2></div></div><div class="client-grid"><div class="client-card active"><span class="client-symbol">G</span><div><b>Gemini Web</b><small>STREAMABLE HTTP</small></div><i>●</i></div><div class="client-card"><span class="client-symbol desktop-symbol">▣</span><div><b>Gemini Desktop</b><small>WINDOWS HUD</small></div><i>●</i></div><div class="client-card"><span class="client-symbol">⌁</span><div><b>Gemini Mobile</b><small>CONTINUE SESSION</small></div><i>●</i></div><div class="client-card"><span class="client-symbol client-symbol-multi">C</span><div><b>Claude · Cursor · VS Code</b><small>STDIO BRIDGE</small></div><i>●</i></div></div></section>
 
         <section class="section scenarios"><div class="section-heading compact"><div><span class="section-kicker">03.5 / BUILT FOR REAL WORK</span><h2>今天就能开始的<br /><span>三种工作方式。</span></h2></div></div><div class="scenario-grid"><article><span>01</span><h3>让 Gemini 直接改项目</h3><p>你在网页端描述目标，Hub 负责读取仓库、修改文件、跑检查，再把结果带回对话。</p><a href="#quick-start">开始配置 →</a></article><article><span>02</span><h3>让多个 Agent 并行推进</h3><p>Codex 写实现、Claude 做审查、Gemini CLI 补文档。主控 Agent 统一收集增量日志。</p><a href="#toolkit">查看工具 →</a></article><article><span>03</span><h3>让真实设备参与调试</h3><p>操作 Chrome、桌面客户端和窗口控件，把截图、Console、OCR 结果纳入同一个任务。</p><a href="#clients">选择接入端 →</a></article></div></section>
@@ -105,7 +112,7 @@
         <section class="section quick-start" id="quick-start"><div class="start-card glass-card"><div><span class="section-kicker">04 / GET STARTED</span><h2>把你的下一次<br /><span>对话变成一次提交。</span></h2><p>Node.js ≥ 20 · Windows / macOS / Linux · AGPL-3.0-only</p></div><div class="install-block"><div class="install-label"><span>QUICK START</span><button type="button" class="copy-button" data-copy="npm install -g gemini-pilot-hub">复制命令 <span>⧉</span></button></div><code>npm install -g gemini-pilot-hub</code><div class="install-note"><span class="status-dot"></span> 3 分钟内启动本地 MCP 服务</div></div></div></section>
       </main>
 
-      <footer class="footer"><div class="footer-brand"><img src="./logo.svg" alt="" /><span>GEMINI PILOT HUB</span></div><p>Local-first tools for the Gemini era.</p><div class="footer-links"><a href="https://github.com/whishi47/gemini-pilot-hub" target="_blank" rel="noreferrer">GitHub ↗</a><a href="https://github.com/whishi47/gemini-pilot-hub/blob/main/README.md" target="_blank" rel="noreferrer">文档</a><a href="https://github.com/whishi47/gemini-pilot-hub/blob/main/SECURITY.md" target="_blank" rel="noreferrer">安全策略</a></div></footer>
+      <footer class="footer"><div class="footer-brand"><img src="./media/gemini-pilot-logo.png" alt="Gemini Pilot Hub" /><span>GEMINI PILOT HUB</span></div><p>Local-first tools for the Gemini era.</p><div class="footer-links"><a href="https://github.com/whishi47/gemini-pilot-hub" target="_blank" rel="noreferrer">GitHub ↗</a><a href="https://github.com/whishi47/gemini-pilot-hub/blob/main/README.md" target="_blank" rel="noreferrer">文档</a><a href="https://github.com/whishi47/gemini-pilot-hub/blob/main/SECURITY.md" target="_blank" rel="noreferrer">安全策略</a></div></footer>
     </div>
     <div class="toast" role="status" aria-live="polite"></div>
     <div class="connect-modal" aria-hidden="true"><div class="modal-backdrop" data-close-modal></div><div class="modal-card glass-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" type="button" data-close-modal aria-label="关闭">×</button><span class="section-kicker">CONNECTION DEMO</span><h2 id="modal-title">连接你的 Gemini</h2><p>选择一个入口，演示会把连接状态保存到当前浏览器。</p><div class="connection-options"><button type="button" data-client="Gemini Web"><span>G</span> Gemini Web <b>→</b></button><button type="button" data-client="Gemini Desktop"><span>▣</span> Gemini Desktop <b>→</b></button><button type="button" data-client="Gemini Mobile"><span>⌁</span> Gemini Mobile <b>→</b></button></div><small class="modal-note">演示不会读取或上传你的账号信息。</small></div></div>

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -11,7 +12,7 @@ test("真实 stdio 子进程工具发现、直接调用、环境隔离与连接�
     });
     process.env.PILOT_TEST_SECRET = "local-test";
     const config = {enabled:true, servers:{
-        sample:{command:process.execPath,args:[path.join(import.meta.dirname,"fixtures","stdio-peer.mjs")]},
+        sample:{command:process.execPath,args:[path.join(path.dirname(fileURLToPath(import.meta.url)),"fixtures","stdio-peer.mjs")]},
         hung:{command:process.execPath,args:["-e","setInterval(()=>{},1000)"]}
     }};
     const run = args => manager.run(config,"alice",args,String);

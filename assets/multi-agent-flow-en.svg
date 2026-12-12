@@ -86,7 +86,7 @@
   <rect x="452" y="366" width="30" height="22" rx="6" fill="#2563eb"/>
   <text x="467" y="381" text-anchor="middle" class="t-badge">03</text>
   <text x="492" y="382" class="t-box">Tool Router &amp; Task Registry</text>
-  <text x="454" y="410" class="t-item">• 49 Annotated Tools Dispatcher</text>
+  <text x="454" y="410" class="t-item">• 54 Annotated Tools Dispatcher</text>
   <text x="454" y="432" class="t-item">• TaskRegistry: Async Pool + Offset Logs</text>
   <text x="454" y="454" class="t-item">• wait_task(taskIds, any|all) Fan-In</text>
   <text x="454" y="476" class="t-item">• 2s Config Hot Reload + MEMORY.md</text>

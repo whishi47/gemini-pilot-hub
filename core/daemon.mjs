@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Gemini Pilot Hub - 守护进程入口（MCP 服务、隧道与桌面浮窗托管）
 // SPDX-License-Identifier: AGPL-3.0-only
+import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -88,7 +89,7 @@ class PilotDaemon {
   constructor() {
     this.isWin = process.platform === "win32";
     this.isMac = process.platform === "darwin";
-    this.coreDir = path.resolve(import.meta.dirname);
+    this.coreDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)));
     this.repoRoot = path.resolve(this.coreDir, "..");
     this.userHome = process.env.USERPROFILE || process.env.HOME || os.homedir() || "";
     this.localAppData = process.env.LOCALAPPDATA || path.join(this.userHome, "AppData", "Local");

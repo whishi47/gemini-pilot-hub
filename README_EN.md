@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="./assets/logo.svg" width="96" height="96" alt="Gemini Pilot Hub Logo" />
+<img src="./assets/logo-gemini-pilot.png" width="128" height="128" alt="Gemini Pilot Hub colorful G logo" />
 
 # Gemini Pilot Hub
 
-**Local-First Cross-Platform MCP Runtime, Multi-Agent Orchestrator & Windows Desktop Quota HUD Suite**
+**Give Your Gemini Another Agent and Turn It into Your Second Antigravity**
 
-*Native Windows / macOS / Linux · 49 Built-in Local Tools · Zero Admin Web UI Surface · 5-Min Local Rate Guard · PyQt6 Top-Docked Quota HUD & Atomic Vault Account Switcher*
+*Gemini Pilot Hub is a local-first MCP orchestration hub that connects Gemini across web, desktop, and mobile, giving it the hands and feet to read, edit, and write code while automating development workflows.*
 
 <p>
-  <a href="https://github.com/mattan/gemini-pilot-hub/releases"><img src="https://img.shields.io/badge/version-v1.0.0-2563eb?style=flat-square" alt="Version v1.0.0" /></a>
+  <a href="https://github.com/whishi47/gemini-pilot-hub/releases"><img src="https://img.shields.io/badge/version-v2.0.0-2563eb?style=flat-square" alt="Version v2.0.0" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-16a34a?style=flat-square" alt="License AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0ea5e9?style=flat-square" alt="Cross Platform" />
-  <img src="https://img.shields.io/badge/MCP%20Tools-49%20Built--in-6366f1?style=flat-square" alt="49 MCP Tools" />
+  <img src="https://img.shields.io/badge/MCP%20Tools-54%20Built--in-6366f1?style=flat-square" alt="54 MCP Tools" />
 </p>
 
 <p>
@@ -23,10 +23,9 @@
 <p>
   <a href="#how-it-works-end-to-end-layered-architecture--multi-agent-orchestration">Architecture</a> ·
   <a href="#quick-start-3-minutes">Quick Start</a> ·
-  <a href="#complete-49-built-in-tools-reference">49 Tools Reference</a> ·
+  <a href="#complete-54-built-in-tools-reference">54 Tools Reference</a> ·
   <a href="#windows-top-docked-quota-hud--atomic-account-switcher-hudwidgetpy">Quota HUD</a> ·
   <a href="#dual-authentication-secretpath--oauth-21--one-time-pin">OAuth 2.1</a> ·
-  <a href="#configuration-reference-coreconfigjson">Configuration</a> ·
   <a href="./CHANGELOG.md">Changelog</a> ·
   <a href="./SECURITY.md">Security</a>
 </p>
@@ -39,12 +38,12 @@
 
 When chatting with cloud AI in a browser or desktop app, the model is sandboxed away from your machine—it cannot read or edit local repositories, run builds or diagnostics, inspect live Chrome DevTools logs, or coordinate other local CLI coding agents you already have installed.
 
-**Gemini Pilot Hub (v1.0.0)** runs a modular ESM **Streamable HTTP / stdio MCP Server** locally on your machine, paired with a **Windows Desktop Ops Panel** and a **PyQt6 Real-Time Quota HUD**:
+**Gemini Pilot Hub (v2.0.0)** runs a modular ESM **Streamable HTTP / stdio MCP Server** locally on your machine, paired with a **Windows Desktop Ops Panel** and a cross-platform quota panel for iOS, Linux, and desktop browsers:
 
-- **Full-Stack Local Engineering**: Ships with **49 built-in tools** carrying standard MCP `toolAnnotations`, covering streaming large-file reads, BOM/CRLF-preserving fuzzy edits, max-min fair-quota batch queries, shell-free Node/Python execution, non-interactive Git, dual browser automation, Windows UIA control, and offline OCR/template matching.
+- **Full-Stack Local Engineering**: Ships with **54 built-in tools** carrying standard MCP `toolAnnotations`, covering streaming large-file reads, BOM/CRLF-preserving fuzzy edits, max-min fair-quota batch queries, shell-free Node/Python execution, non-interactive Git, dual browser automation, Windows UIA control, and offline OCR/template matching.
 - **Multi-Agent Async Orchestrator**: Coordinates local CLI agents you explicitly enable via `dispatch_agent` (Codex, Claude Code, WorkBuddy, Antigravity, Gemini CLI, Cline, OpenCode, Aider, DSH, or any custom CLI), with concurrent task waiting (`any`/`all`), incremental log offsets, and shared `MEMORY.md` context.
-- **Zero Extra Admin UI Port**: Deliberately removes any web admin console port. All management is handled via CLI, 2-second hot-reloading `core/config.json`, and the auto-generated desktop shortcut **`Gemini Pilot Hub.cmd`**.
-- **Runaway Protection + Real Quota Visibility**: Built-in 5-minute sliding-window `rate-guard` with local recovery checkpoints; on Windows, `hud/widget.py` docks above `Gemini.exe` to show real 5h/7d remaining quotas and perform millisecond same-volume atomic account switching.
+- **Zero Extra Admin UI Port**: The quota panel reuses the authenticated MCP HTTP entry without opening another listener. Management remains available through CLI, 2-second hot-reloading `core/config.json`, and the auto-generated desktop shortcut **`Gemini Pilot Hub.cmd`**.
+- **Runaway Protection + Multi-Platform Quota Visibility**: Built-in 5-minute sliding-window `rate-guard` with local recovery checkpoints. iOS, Linux, and desktop browsers can open the protected quota panel to inspect cached quotas, error logs, image download confirmation, local-write confirmation, and SHA-256 receipts. Windows retains the `hud/widget.py` companion for desktop docking and account switching.
 - **Antigravity 额度不够用怎么办？把Gemini官方的额度利用起来，发挥订阅套餐的最大优势。**
 
 ### Supported Clients
@@ -54,6 +53,7 @@ When chatting with cloud AI in a browser or desktop app, the model is sandboxed 
 | **Gemini Web** (`gemini.google.com`) | Streamable HTTP (Public HTTPS) | ✅ Full | Connect via Custom Apps using `SecretPath` or `OAuth 2.1 + PIN` |
 | **Gemini Desktop** (Windows) | Streamable HTTP (Public HTTPS) | ✅ Full | Pairs with `hud/widget.py` top-docked quota bar & atomic switcher |
 | **Mobile Gemini** | Existing Threads / Mobile Web | ✅ Supported | Threads started on desktop keep working in the mobile app; open `gemini.google.com` in a mobile browser to start new MCP threads |
+| **iOS / Linux quota panel** | Authenticated HTTPS `/mcp-<32-hex>/quota` or OAuth `/quota-panel` | ✅ Supported | Safari, Linux browsers, and HTTPS-capable clients can inspect quotas, error logs, image download confirmation, and SHA-256 receipts |
 | **Claude Desktop / Cursor / VS Code / Windsurf** | Standard `--stdio` | ✅ Full | Zero tunnel required; spawn `node core/mcp-server.mjs --stdio` locally |
 
 ---
@@ -76,11 +76,12 @@ In short, **Gemini Pilot Hub** bridges **"Cloud / IDE Orchestrator Clients ⇄ L
 
 | Layer | Responsibility | Source Modules | Key Implementation Details |
 | :--- | :--- | :--- | :--- |
-| **Layer 1: Client Terminals** | User enters natural-language tasks; orchestrator plans and invokes MCP tools | Gemini Web / Desktop / Mobile · Cursor · Claude Desktop | Standard **Model Context Protocol (MCP)** with `readOnlyHint` / `destructiveHint` annotations on all 49 tools |
+| **Layer 1: Client Terminals** | User enters natural-language tasks; orchestrator plans and invokes MCP tools | Gemini Web / Desktop / Mobile · Cursor · Claude Desktop | Standard **Model Context Protocol (MCP)** with `readOnlyHint` / `destructiveHint` annotations on all 54 tools |
 | **Layer 2: Transport & Tunnel** | Bridges public HTTPS or local process pipes to the local hub | `core/daemon-tunnel.mjs`, `core/daemon.mjs` | Supports **Tailscale Funnel (`*.ts.net`)**, **Cloudflare Named/Quick Tunnel**, local HTTP, and `--stdio`; isolates proxy env vars (explicit override via `tunnelProxy`) |
 | **Layer 3: Gateway, Auth & Governance** | Blocks unauthorized requests, enforces path boundaries, prevents runaway loops | `core/server/http-entry.mjs`, `core/oauth2.mjs`, `core/security.mjs`, `core/rate-guard.mjs`, `core/server/config-store.mjs` | 1) **Dual Auth**: constant-time `SecretPath` with IP rate-limiting, or strict **OAuth 2.1 + PKCE S256 + persistent one-time PIN + refresh-token replay protection**;<br/>2) **PathPolicy & Secret Shield**: enforces `allowedRoots` via `realpathSync`, blocks sensitive files, masks secrets in all outputs;<br/>3) **5-Min Rate Guard**: soft warnings & hard circuit breaker;<br/>4) **2s Hot Reload** of `config.json` |
-| **Layer 4: Modular Tool Core** | Registers and executes 49 local tools across 8 domains | `core/tools/*.mjs` (8 modules + `toolkit.mjs`), `core/runtime/*.mjs` (5 engines), `core/bridge-stdio.mjs`, `core/win32-*.ps1` | Unified declarative `defineTool` wrapper, streaming large-file reads, BOM/CRLF-preserving edits, fair-quota batch engine, `StdioMcpBridge` for DevTools/CUA, offline WinRT OCR & inline C# NCC matcher |
+| **Layer 4: Modular Tool Core** | Registers and executes 54 local tools across 7 default groups | `core/tools/*.mjs`, `core/tools/tool-groups.mjs`, `core/runtime/*.mjs`, `core/bridge-stdio.mjs`, `core/win32-*.ps1` | Unified declarative `defineTool` wrapper, streaming large-file reads, BOM/CRLF-preserving edits, fair-quota batch engine, `StdioMcpBridge` for DevTools/CUA, offline WinRT OCR & inline C# NCC matcher |
 | **Layer 5: Multi-Agent Orchestration** | Concurrently dispatches external CLI agents, manages process trees & shared memory | `core/server/agent-dispatch.mjs`, `core/server/task-registry.mjs`, `core/server/process-utils.mjs`, `core/runtime/memory-vision.mjs` | `TaskRegistry` manages async subprocesses, `stdoutOffset`/`stderrOffset` incremental logs, `taskkill /T` timeout process-tree reaping, and shared `MEMORY.md` |
+| **Cross-Platform Quota Panel** | Displays cached quotas and call-replay evidence on iOS, Linux, and desktop browsers | `core/runtime/quota-panel.mjs`, `core/server/http-entry.mjs` | Reuses the authenticated MCP HTTP entry without another port, showing local quota cache, error logs, image download confirmation, local-write confirmation, and SHA-256 |
 | **Windows Companion Suite** | Displays real quota and provides isolated atomic account switching | `hud/widget.py` | Standalone PyQt6 top-docked HUD polling `gemini.google.com/usage` via system Edge (`channel="msedge"`) and swapping `%APPDATA%\Gemini-Pilot-Vault` atomically |
 
 ### 3. End-to-End Request Flow & Multi-Agent Collaboration
@@ -108,7 +109,7 @@ flowchart LR
     Client["L1 Client Terminals<br/>(Gemini Web/Desktop · Mobile · IDE stdio)"]
     Tunnel["L2 Transport & Tunnel<br/>(Tailscale Funnel · Cloudflare · stdio)"]
     Gateway["L3 Gateway & Governance<br/>(HTTP/stdio · OAuth 2.1/PIN · PathPolicy · rate-guard)"]
-    Tools["L4 49 Modular Tools<br/>(File/Batch · Shell/Git · DevTools/CUA · UIA/OCR)"]
+    Tools["L4 54 Modular Tools<br/>(File/Batch · Shell/Git · DevTools/CUA · UIA/OCR)"]
     Agents["L5 Multi-Agent Fleet<br/>(Codex · Claude Code · WorkBuddy · Antigravity · Gemini CLI)"]
     HUD["Windows Companion<br/>(hud/widget.py Quota HUD & Atomic Vault Switcher)"]
 
@@ -122,24 +123,24 @@ flowchart LR
 
 ## Core Capabilities
 
-### 1. Code Engineering, Fair-Quota Batch Engine & Git (15 Tools)
+### 1. Code Engineering, Fair-Quota Batch Engine & Git
 - **One-Shot Project Bootstrap (`project_bootstrap`)**: Aggregates top-level tree, Git status/commits, `package.json` scripts, `README.md`/`AGENTS.md` excerpts, and relevant `MEMORY.md` notes in a single call.
 - **Max-Min Fair-Quota Batching (`batch_read` / `batch_outline` / `batch_search`)**: Dynamically allocates character budgets (default `12,000`) so one large file never starves later items.
 - **Lossless Editing & Atomic Rollback (`edit_file` / `batch_edit` / `fs_manage`)**: Preserves `UTF-8 BOM` and `CRLF`/`LF` line endings, supports unique indentation-tolerant fuzzy matching, creates automatic backups restorable via `fs_manage(action="restore_backup")`, validates `batch_edit` in memory before writing (with optional post-edit `verify` command), and moves deletions to a trash folder by default.
 - **Safe Large Files & Fast Search (`read_file` / `find_files` / `grep_search` / `code_outline`)**: Automatically streams files over `10MB` to prevent OOM; `grep_search` accelerates with `ripgrep (rg)` when installed and falls back cleanly to pure Node.js.
 - **Non-Interactive Git (`git_inspect` / `git_action`)**: Forces `GIT_TERMINAL_PROMPT=0` so background tasks never hang on credential prompts.
 
-### 2. Native Scripts, UTF-8 Shell, Process Control & Multi-Agent Dispatch (15 Tools)
+### 2. Native Scripts, UTF-8 Shell, Process Control & Multi-Agent Dispatch
 - **Shell-Free Script Runner (`run_script`)**: Runs Node.js (`.cjs`/`.mjs`) and Python via temporary UTF-8 files, eliminating Windows PowerShell quote-stripping and encoding bugs.
 - **UTF-16LE Shell & Concurrent Checks (`run_shell` / `run_checks` / `project_diagnostics`)**: Uses `-EncodedCommand` on Windows (auto-falling back to UTF-8 BOM temp script for long commands), spills oversized output to `tmp_captures/spills/`, and terminates full process trees on timeout.
 - **Pluggable Multi-Agent Dispatcher (`dispatch_agent` / `dispatch_antigravity` / `dispatch_gemini_cli`)**: Supports `list`, `run`, `list_skills`, and `read_skill` (`SKILL.md`). All agents are **opt-in (disabled by default)**.
 - **Task Lifecycle Control (`wait_task` / `get_task_status` / `list_tasks` / `cancel_task`)**: Supports stdin injection (`sendInput`), incremental offsets (`stdoutOffset`/`stderrOffset`), multi-task fan-in (`any`|`all`), and process-tree cancellation.
 
-### 3. Dual-Stack Browser Automation (2 Tools)
+### 3. Dual-Stack Browser Automation
 - **`browser_devtools`**: Bridges all 33 actions of `chrome-devtools-mcp`, auto-attaching to `127.0.0.1:9222` or launching an isolated Chrome profile (`~/.cache/gemini-pilot-hub-chrome`) with lock-conflict fallback.
 - **`browser_cua`**: Bridges `cua-driver 0.73.1+` to interact with your existing logged-in browser profile (navigation, clicks, forms, dialogs, downloads, file uploads).
 
-### 4. Windows Desktop Automation & 3 Vision Engines (15 Tools)
+### 4. Windows Desktop Automation & 3 Vision Engines
 - **Window & UIA Control (12 Tools)**: Window enumeration, UIA accessibility tree with `element_token` handles, background clicks with foreground fallback, smooth drags, text typing (`literal`), hotkeys, scrolling, clipboard (text/image/file), and 32-step batched gestures (`desktop_run_steps`).
 - **3 Visual Locators (3 Tools)**:
   - `desktop_ocr_find`: Native offline Windows **WinRT OCR** (Chinese + English, `a|b` OR queries) returning exact `(cx, cy)` pixel coordinates with optional immediate click.
@@ -148,19 +149,55 @@ flowchart LR
 
 ---
 
-## Complete 49 Built-in Tools Reference
+## Client permissions and tool groups
 
-> All 49 tools declare standard MCP `toolAnnotations` (18 read-only tools marked `readOnlyHint: true`, state-mutating tools marked `destructiveHint: true`).
+The default catalog contains 54 tools. Limit `allowedRoots` in `core/config.json` before choosing a profile. Use `readonly` for review and `standard` for file edits and image saves. Reserve the default `power` profile for trusted clients that need local command execution. Unknown profiles fall back to read-only access. Set `pauseWrites: true` to reject new mutations and execution requests with `WRITES_PAUSED` in MCP and HTTP 423 in REST.
+
+| Group | Count | Purpose |
+| --- | ---: | --- |
+| `core` | 18 | Files, images, batches, search, inspection, pipelines and load management |
+| `git` | 2 | Repository queries and changes |
+| `exec` | 6 | Commands, scripts, checks, processes and terminals |
+| `agents` | 9 | Agent dispatch, conversations and background tasks |
+| `memory` | 1 | Client memory and explicit handoff |
+| `desktop` | 15 | Desktop automation and vision |
+| `browser` | 3 | Browser controls and human assistance |
+| `mcp_hub` | 1 | Optional external stdio aggregation, disabled by default |
+
+An empty `enabledToolGroups` array leaves groups unrestricted. Key `clientPaths` by independent random paths. Give each entry a unique `clientId` and `bearerToken`, a `securityProfile` and an `enabledToolGroups` list. Clients can only narrow global permissions. `local_memory` and `project_bootstrap` use private client memory. Explicitly set `scope: "handoff"` in the memory tool to exchange handoff notes.
+
+### Common workflows
+
+- `run_pipeline` accepts 1–15 `steps` with `tool`, `arguments` and an optional `id`. Use `{{steps.read.text}}` for the result of a step named `read`. Each step runs through policy checks. One invocation counts toward the call limit and all writes count toward the byte limit. The pipeline stops on error by default. Set `returnAllSteps` and `maxOutputChars` to control the response.
+- Use `start`, `send`, `read` and `close` in `terminal_session`. Keep the returned `sessionId` and resume at `nextOffset`. Use `expectRegex` to await a prompt. Check `cleanupConfirmed` after a timeout.
+- `system_inspect` supports `overview`, `disk`, `directory`, `file_stat`, `toolchain`, `processes`, `ports` and `scheduled_tasks`. Run `npm run doctor` to check local prerequisites.
+- Supply `expectedSha256` to `edit_file` or each `batch_edit` entry. Single-file `verify: true` reads back the result. Batch `verify.command` requires execution privileges. Failed batch verification rolls back by default unless another writer changed the files. Review `fs_manage` with `list_checkpoints` before using `restore_checkpoint` with a `checkpointId`.
+- `browser_ask_user` requests manual sign-in. Stdio suppresses desktop notifications. Set `desktopNotifications: false` to disable them over HTTP.
+
+### Optional integrations
+
+Set `openapiEnabled: true` for `GET <authorizedBase>/openapi.json` and `POST <authorizedBase>/rest/<toolName>` on the existing port. Send a JSON object of tool arguments. Use the legacy secret path, OAuth `/mcp` or the client path as the base. Requests carrying Origin require an exact match in `allowedOrigins`. The quota panel remains at `/quota` under that base. Independent clients require `quotaPanelEnabled: true`. OAuth grants can be revoked with `POST /oauth/revoke`.
+
+For external tools, enable `mcpHub.enabled` and configure trusted `command` and `args` entries in `mcpHub.servers` or point `mcpHub.configFiles` at trusted files containing `mcpServers`. The optional `mcp_hub` tool supports `catalog`, `tools`, `call` and `reconnect`, bringing the unrestricted count to 55. Keep these launch settings outside untrusted writable project directories.
+
+## Complete 54 Built-in Tools Reference
+
+> All 54 tools declare standard MCP `toolAnnotations` (19 read-only tools marked `readOnlyHint: true`, state-mutating tools marked `destructiveHint: true`).
 
 | Domain | Tool Name | Capability | Typical Use Case |
 | :--- | :--- | :--- | :--- |
+| **Orchestration** | `run_pipeline` | Run ordered steps and reference earlier results | Read context before edits |
+| | `terminal_session` | Keep a PowerShell, Bash, Python or Node session | Interactive debugging |
+| | `system_inspect` | Query fixed system information | Inspect tools, processes and ports |
+| **Assistance** | `browser_ask_user` | Request human login or verification | Wait for user confirmation |
 | **Rate Guard (2)** | `load_guard_status` | Returns 5-min sliding-window local telemetry & state (`NORMAL`/`WARN`/`COMPACT_REQUIRED`) | Check local load mid-session |
 | | `load_guard_recover` | Saves local checkpoint (`context_checkpoints/`) and resets local guard window | Recover cleanly after hard gate pause |
-| **Files & Search (8)** | `list_dir` | Lists directory entries while skipping build/cache dirs | Quick directory inspection |
+| **Files & Search (9)** | `list_dir` | Lists directory entries while skipping build/cache dirs | Quick directory inspection |
 | | `read_file` | Reads line ranges (streams files `>10MB` safely without OOM) | Inspect source, logs, or configs |
 | | `write_file` | Creates/overwrites/appends UTF-8 files with SHA-256 receipt & 60s duplicate-append guard | Create code, scripts, or docs |
 | | `edit_file` | Substring replacement preserving BOM & CRLF/LF, unique fuzzy match, auto-backup & `dryRun` | Precision bug fixes & refactors |
 | | `fs_manage` | Safe `mkdir`/`copy`/`move`/`delete` (trash by default)/`restore_backup` | Organize files or undo edits |
+| | `save_image_asset` | Saves and validates image assets from local files, Data URLs, or safe public URLs | Persist generated images or visual project assets |
 | | `find_files` | Recursive wildcard file finder ignoring `node_modules`/`.git`/`build` | Locate files across repo |
 | | `grep_search` | Text/regex search (`rg` accelerated with Node fallback), `contextLines` & `filesOnly` | Trace symbols and references |
 | | `code_outline` | Extracts classes, functions, methods, headings & JSON keys with line numbers | Survey large files cheaply |
@@ -237,7 +274,7 @@ Call `load_guard_recover(action="checkpoint_and_reset", summary="...")` to save 
 ### Option 1: Windows One-Click Setup (Auto-Creates Desktop Ops `.cmd`)
 
 ```powershell
-git clone https://github.com/mattan/gemini-pilot-hub.git
+git clone https://github.com/whishi47/gemini-pilot-hub.git
 cd gemini-pilot-hub
 
 # Installs dependencies, generates strong-random core/config.json, scans local CLI agents,
@@ -291,7 +328,7 @@ Running `scripts\setup.ps1` places **`Gemini Pilot Hub.cmd`** directly on your D
 ### Option 2: macOS / Linux Setup
 
 ```bash
-git clone https://github.com/mattan/gemini-pilot-hub.git
+git clone https://github.com/whishi47/gemini-pilot-hub.git
 cd gemini-pilot-hub
 
 bash scripts/setup.sh
@@ -325,7 +362,7 @@ No tunnel needed—add this entry to your MCP client config:
 
 ## Tunnel Configuration
 
-- **Tailscale Funnel (Recommended)**: Sign in to [Tailscale](https://tailscale.com/), enable **MagicDNS** & **Funnel**, and run `node core/daemon.mjs --tailscale`. Your `*.ts.net` URL is saved to `core/current-public-url.txt` and self-checked automatically.
+- **Tailscale Funnel (Recommended)**: Sign in to [Tailscale](https://tailscale.com/), enable **MagicDNS** & **Funnel**, and run `node core/daemon.mjs --tailscale`. The MCP URL is saved to `core/current-public-url.txt`, the cross-platform quota panel URL is saved to `core/current-quota-panel-url.txt`, and the public `/health` endpoint is self-checked automatically.
 - **Cloudflare Named Tunnel**: Copy `core/tunnel-config.example.yml` to `core/tunnel-config.yml`, configure your Tunnel UUID & hostname, set `"tunnelMode": "cloudflare-named"` and `"publicDomain"` in `core/config.json`, then restart.
 - **Proxy Isolation**: `cloudflared` strips ambient `HTTP_PROXY`/`HTTPS_PROXY` by default; if your network requires a proxy to reach Cloudflare, set `"tunnelProxy": "http://127.0.0.1:7897"` in `core/config.json`.
 
@@ -402,93 +439,30 @@ python hud/widget.py
 
 ---
 
-## Configuration Reference (`core/config.json`)
-
-See [`core/config.example.json`](./core/config.example.json) for all fields. Most settings hot-reload within **2 seconds** (host/port changes require restart):
-
-| Key | Default | Description |
-| :--- | :--- | :--- |
-| `host` / `port` | `"127.0.0.1"` / `28790` | Local HTTP bind host and port |
-| `authMode` | `"legacy"` | `"legacy"` (SecretPath) or `"oauth2"` (OAuth 2.1 + PIN) |
-| `secretPath` / `requireBearerHeader` | random 32-hex / `false` | Legacy secret endpoint path & optional Bearer header check |
-| `oauthRotateRefreshTokens` | `false` | Rotate refresh tokens on each use and block replay |
-| `allowAllPaths` / `allowedRoots` | `false` / `[USER_HOME]` | Filesystem boundary enforced via `fs.realpathSync` |
-| `sensitivePathGuard` / `blockedPaths` | `true` / `[]` | Built-in sensitive file blacklist + custom blocked paths |
-| `secretShield` | `true` | Automatically masks API keys, tokens, and private keys in outputs |
-| `readOnlyMode` / `disableShell` | `false` / `false` | Hot-toggle read-only mode or disable shell/script execution |
-| `tunnelMode` / `publicDomain` / `tunnelProxy` | `""` / `""` / `""` | Default tunnel mode, custom domain, and optional proxy |
-| `hudWidget` / `pythonPath` | `false` / `""` | Daemon-managed `hud/widget.py` toggle and Python executable override |
-| `preventSleep` | `true` | Prevents idle sleep while running (Windows/macOS/Linux) |
-| `maxOutputChars` | `24000` | Per-command output cap (keeps head+tail, spills full log to disk) |
-
----
-
 ## Security & Compliance
 
 1. **Path Boundary & Symlink Protection**: `allowAllPaths: false` by default; `PathPolicy` resolves `realpathSync` to block `..` traversal, symlinks, and Windows junctions.
 2. **Sensitive File Blacklist**: Blocks access to `config.json`, `oauth-state.json`, `hud-accounts.json`, `usage-profiles/`, `Gemini-Pilot-Vault/`, `.ssh/`, `.aws/`, and browser credential databases.
-3. **Secret Shield & Audit Trail**: Masks sensitive tokens in all tool responses, logs sanitized JSONL audit entries, and tracks SHA-256 write receipts with 60s duplicate-append protection.
-4. **Zero Web Admin Surface**: No extra admin port is opened locally.
+3. **Secret Shield & Audit Trail**: Masks sensitive tokens in all tool responses, logs sanitized JSONL audit entries, and tracks request IDs, download status, local-write status, and SHA-256 receipts.
+4. **No Extra Web Admin Port**: The quota panel reuses the authenticated MCP HTTP entry.
 5. **Intended Use**: Built strictly for **personal local development** over official MCP, unmodified local CLIs, and user-owned API keys—no client reverse engineering, no credential forwarding, and no multi-user proxy hosting.
-
----
-
-## Repository Layout
-
-```text
-gemini-pilot-hub/
-├── core/
-│   ├── mcp-server.mjs          Thin entry (HTTP / stdio / --oauth-pin)
-│   ├── daemon.mjs              Supervisor (MCP process, anti-sleep, tunnel & HUD)
-│   ├── daemon-tunnel.mjs       Tailscale Funnel / Cloudflare Named & Quick controller
-│   ├── oauth2.mjs              OAuth 2.1 + PKCE + persistent one-time PIN gateway
-│   ├── security.mjs            SecretMasker / PathPolicy / AuditTrail / ReceiptLedger
-│   ├── rate-guard.mjs          5-minute sliding-window load guard
-│   ├── logger.mjs              Daily rotating logger
-│   ├── bridge-stdio.mjs        Shared Stdio MCP bridge base class
-│   ├── bridge-cua.mjs          Windows desktop & browser CUA bridge
-│   ├── bridge-devtools.mjs     Chrome DevTools bridge (33 actions)
-│   ├── win32-ocr.ps1           Offline Windows WinRT OCR script
-│   ├── win32-match.ps1         Inline C# multi-scale NCC template matcher
-│   ├── server/                 Config hot-reload, TaskRegistry, ProcessUtils, AgentDispatcher, HTTP Gateway
-│   ├── runtime/                File, Search, Fair-Quota Batch, Exec/Diagnostics, Memory & Vision engines
-│   └── tools/                  8 domain modules registering all 49 tools + declarative toolkit
-├── hud/
-│   ├── widget.py               Windows PyQt6 top-docked quota HUD & atomic vault switcher
-│   └── requirements.txt        Python dependencies
-├── ops/
-│   ├── panel.cmd               Windows interactive ops panel (GBK + CRLF)
-│   └── *.ps1                   Status, restart, stop, logs, watchdog & autostart scripts
-├── scripts/
-│   ├── setup.ps1 / setup.sh    Cross-platform setup (Windows creates Desktop .cmd)
-│   ├── start.sh                macOS / Linux interactive launcher
-│   └── verify.mjs              Isolated-port end-to-end verification suite
-├── tests/
-│   └── core.test.mjs           Core unit tests (8 suites via built-in node:test)
-├── assets/
-│   ├── logo.svg                Project logo
-│   ├── architecture-layers.svg Five-layer architecture diagram (Chinese SVG)
-│   ├── architecture-layers-en.svg Five-layer architecture diagram (English SVG)
-│   ├── multi-agent-flow.svg    End-to-end flow & multi-agent diagram (Chinese SVG)
-│   └── multi-agent-flow-en.svg End-to-end flow & multi-agent diagram (English SVG)
-├── README.md                   Chinese documentation
-├── README_EN.md                English documentation
-├── CHANGELOG.md                Release history
-├── SECURITY.md                 Vulnerability disclosure policy
-└── LICENSE                     AGPL-3.0-only
-```
 
 ---
 
 ## Testing & Verification
 
 ```powershell
-# 1. Core unit tests (8 suites via built-in node:test, zero extra test deps)
+npm run check
 npm test
-
-# 2. Isolated-port end-to-end verification (temp port 28990, 5 core assertions)
 npm run verify
+npm run doctor
 ```
+
+---
+
+## Changelog
+
+The current release candidate is **v2.0.0**. See [`CHANGELOG.md`](./CHANGELOG.md) for the complete record.
 
 ---
 

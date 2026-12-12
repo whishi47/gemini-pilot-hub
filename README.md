@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="./assets/logo.svg" width="96" height="96" alt="Gemini Pilot Hub Logo" />
+<img src="./assets/logo-gemini-pilot.png" width="128" height="128" alt="Gemini Pilot Hub 炫彩 G 图标" />
 
 # Gemini Pilot Hub
 
-**本地优先的跨平台 MCP 运行时、多智能体调度中枢与 Windows 桌面额度浮窗套件**
+**让你的 Gemini 再多一个，变成你的第二个 Antigravity**
 
-*Windows / macOS / Linux 原生支持 · 49 个本地工具 · 零管理台极简安全 · 5 分钟本地负载门阀 · PyQt6 顶部吸附额度浮窗与原子切号*
+*Gemini Pilot Hub 是一个本地优先的 MCP 调度中枢，可连接 Gemini 网页端、桌面端和手机端，为它们装上手和脚，协助你完成读代码、改代码、写代码和自动化开发任务。*
 
 <p>
-  <a href="https://github.com/mattan/gemini-pilot-hub/releases"><img src="https://img.shields.io/badge/version-v1.0.0-2563eb?style=flat-square" alt="Version v1.0.0" /></a>
+  <a href="https://github.com/whishi47/gemini-pilot-hub/releases"><img src="https://img.shields.io/badge/version-v2.0.0-2563eb?style=flat-square" alt="Version v2.0.0" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-16a34a?style=flat-square" alt="License AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0ea5e9?style=flat-square" alt="Cross Platform" />
-  <img src="https://img.shields.io/badge/MCP%20Tools-49%20Built--in-6366f1?style=flat-square" alt="49 MCP Tools" />
+  <img src="https://img.shields.io/badge/MCP%20Tools-54%20Built--in-6366f1?style=flat-square" alt="54 MCP Tools" />
 </p>
 
 <p>
@@ -23,10 +23,9 @@
 <p>
   <a href="#框架是如何实现的端到端分层与多-agent-协作原理">架构与实现原理</a> ·
   <a href="#快速开始3-分钟跑通">快速开始</a> ·
-  <a href="#49-个内置工具完整速查表">49 工具清单</a> ·
+  <a href="#54-个内置工具完整速查表">54 工具清单</a> ·
   <a href="#windows-顶部吸附额度浮窗与多账号原子切号hudwidgetpy">额度浮窗与切号</a> ·
   <a href="#双模式鉴权secretpath--oauth-21--一次性-pin">OAuth 2.1 鉴权</a> ·
-  <a href="#核心配置参考coreconfigjson">配置说明</a> ·
   <a href="./CHANGELOG.md">更新日志</a> ·
   <a href="./SECURITY.md">安全策略</a>
 </p>
@@ -39,12 +38,12 @@
 
 在浏览器或桌面客户端里使用云端 AI 对话时，模型默认被隔离在沙盒之外——无法读改本机代码、无法执行本地构建或校验脚本、无法排查浏览器 Console/Network 报错，也无法联动电脑里已经安装的其他本地 CLI 编程代理。
 
-**Gemini Pilot Hub（v1.0.0）** 采用模块化 ESM 架构，在你的本机运行一个轻量的 **Streamable HTTP / stdio MCP 服务端**，并配套 **Windows 桌面运维面板** 与 **PyQt6 实时额度浮窗**：
+**Gemini Pilot Hub（v2.0.0）** 采用模块化 ESM 架构，在你的本机运行一个轻量的 **Streamable HTTP / stdio MCP 服务端**，并配套 **Windows 桌面运维面板** 与面向 iOS、Linux 和桌面浏览器的 **跨平台额度面板**：
 
-- **全栈本地工程能力**：开箱提供 **49 个**带标准 MCP `annotations` 注解的本地工具，覆盖流式大文件读取、保留 BOM/CRLF 的容错改码、水漫公平配额批量检索、免 Shell 执行 Node/Python、Git 非交互读写、双栈浏览器调试、桌面 UIA 操控以及离线 OCR/模板找图。
+- **全栈本地工程能力**：开箱提供 **54 个**带标准 MCP `annotations` 注解的本地工具，覆盖流式大文件读取、保留 BOM/CRLF 的容错改码、水漫公平配额批量检索、免 Shell 执行 Node/Python、Git 非交互读写、双栈浏览器调试、桌面 UIA 操控以及离线 OCR/模板找图。
 - **多 Agent 异步协作中枢**：通过 `dispatch_agent` 统一编排本机已安装且由你手动授权的 CLI 智能体（Claude Code、Codex、Cline、OpenCode、Aider、DSH、Antigravity、Gemini CLI 或任意自定义命令），支持多任务并发等待（`any`/`all`）、增量日志流与共享 `MEMORY.md` 记忆。
-- **零额外管理端口**：不开放网页后台端口，所有运维操作通过命令行、热重载 `core/config.json` 与桌面一键生成的 **`Gemini Pilot Hub.cmd`** 完成，显著缩小本地暴露面。
-- **长对话防失控 + 真实额度可视**：服务端内置 5 分钟滑动窗口负载门阀（`rate-guard`）与本地检查点恢复；Windows 端提供 `hud/widget.py` 单层玻璃浮窗，紧贴 `Gemini.exe` 顶部实时展示 5 小时 / 每周真实余量并支持同盘毫秒级原子切号。
+- **零额外管理端口**：额度面板复用已经鉴权的 MCP HTTP 入口，不新增监听端口；运维操作通过命令行、热重载 `core/config.json` 与桌面一键生成的 **`Gemini Pilot Hub.cmd`** 完成。
+- **长对话防失控 + 多端额度可视**：服务端内置 5 分钟滑动窗口负载门阀（`rate-guard`）与本地检查点恢复；iOS、Linux 和桌面浏览器通过受保护的 `/quota` 面板查看额度、错误日志和图片调用回执；Windows 端继续提供 `hud/widget.py` 单层玻璃浮窗，紧贴 `Gemini.exe` 顶部展示 5 小时 / 每周余量并支持同盘原子切号。
 - **Antigravity 额度不够用怎么办？把Gemini官方的额度利用起来，发挥订阅套餐的最大优势。**
 
 ### 支持的客户端形态
@@ -54,6 +53,7 @@
 | **Gemini 网页版**（`gemini.google.com`） | Streamable HTTP（公网 HTTPS） | ✅ 完整支持 | 通过自定义连接器接入，支持 `SecretPath` 或 `OAuth 2.1 + PIN` |
 | **Gemini 桌面端**（Windows） | Streamable HTTP（公网 HTTPS） | ✅ 完整支持 | 配套 `hud/widget.py` 顶部吸附额度条与一键切号 |
 | **手机端 Gemini** | 续聊已有会话 / 手机浏览器网页版 | ✅ 支持 | 电脑端开启过的会话可在手机 App 内继续触发工具；手机新建带 MCP 会话请使用手机浏览器访问 `gemini.google.com` |
+| **iOS / Linux 额度面板** | 已鉴权的 HTTPS 地址 `/mcp-<32位十六进制>/quota` 或 OAuth `/quota-panel` | ✅ 支持 | 通过 Safari、Linux 浏览器或任意支持 HTTPS 的客户端查看额度、错误日志、图片下载确认和 SHA-256 回执 |
 | **Claude Desktop / Cursor / VS Code / Windsurf** | 标准 `--stdio` | ✅ 完整支持 | 无需配置公网隧道，本机直接拉起 `node core/mcp-server.mjs --stdio` |
 
 ---
@@ -79,8 +79,9 @@
 | **Layer 1：交互终端层** | 用户下达自然语言需求，由主控模型拆解计划并决定调用哪些工具 | Gemini Web / Desktop / Mobile · Cursor · Claude Desktop | 遵循标准 **MCP（Model Context Protocol）**，每个工具均携带 `readOnlyHint` / `destructiveHint` 等 `annotations` |
 | **Layer 2：传输与穿透层** | 把公网 HTTPS 或本机进程管道安全桥接到本机中枢 | `core/daemon-tunnel.mjs`、`core/daemon.mjs` | 支持 **Tailscale Funnel（`*.ts.net`）**、**Cloudflare Named/Quick Tunnel**、局域网/本机直连与标准 `--stdio`；拉起隧道时自动隔离代理变量（可用 `tunnelProxy` 显式放行） |
 | **Layer 3：网关、鉴权与治理层** | 挡住未授权请求、阻断越权路径、防止长对话死循环失控 | `core/server/http-entry.mjs`、`core/oauth2.mjs`、`core/security.mjs`、`core/rate-guard.mjs`、`core/server/config-store.mjs` | 1) **双鉴权**：`SecretPath` 常量时间比对防爆破，或完整 **OAuth 2.1 + PKCE S256 + 持久化一次性 PIN + 刷新令牌防重放**；<br/>2) **PathPolicy & Secret Shield**：强制 `allowedRoots` 目录边界、封禁敏感凭证文件、所有返回结果自动正则脱敏；<br/>3) **5 分钟负载门阀**：追踪调用次数/响应体积/耗时，超限自动软提示或硬熔断；<br/>4) **2 秒热重载**：修改 `config.json` 无需重启服务 |
-| **Layer 4：模块化工具内核层** | 将 49 个本地工具按 8 大领域解耦注册并执行底层操作 | `core/tools/*.mjs`（8 领域 + `toolkit.mjs`）、`core/runtime/*.mjs`（5 引擎）、`core/bridge-stdio.mjs`、`core/win32-*.ps1` | 统一 `defineTool` 声明式包装器 + 异步流式大文件读 + 保留 BOM/CRLF 容错编辑 + 水漫公平配额批量检索 + `StdioMcpBridge` 桥接 DevTools/CUA + 离线 WinRT OCR 与内联 C# NCC 找图 |
+| **Layer 4：模块化工具内核层** | 将 54 个本地工具按 7 个默认工具组解耦注册并执行底层操作 | `core/tools/*.mjs`、`core/tools/tool-groups.mjs`、`core/runtime/*.mjs`、`core/bridge-stdio.mjs`、`core/win32-*.ps1` | 统一 `defineTool` 声明式包装器 + 异步流式大文件读 + 保留 BOM/CRLF 容错编辑 + 水漫公平配额批量检索 + `StdioMcpBridge` 桥接 DevTools/CUA + 离线 WinRT OCR 与内联 C# NCC 找图 |
 | **Layer 5：多 Agent 编排与执行层** | 统一并发调度多个外部 CLI 智能体，并管理进程树与共享记忆 | `core/server/agent-dispatch.mjs`、`core/server/task-registry.mjs`、`core/server/process-utils.mjs`、`core/runtime/memory-vision.mjs` | `TaskRegistry` 维护异步子进程池、增量 `stdoutOffset`/`stderrOffset` 日志流与 `taskkill /T` 超时进程树回收；跨 Agent 共享 `MEMORY.md` 记忆 |
+| **跨平台额度面板** | 在 iOS、Linux 和桌面浏览器展示额度与调用复盘信息 | `core/runtime/quota-panel.mjs`、`core/server/http-entry.mjs` | 复用已鉴权的 MCP HTTP 入口，不新增端口，展示本地额度缓存、错误日志、图片下载确认、落盘确认和 SHA-256 |
 | **旁路增强层（Windows 专属）** | 实时展示真实配额，并提供多账号物理隔离切号 | `hud/widget.py` | 独立 PyQt6 顶部吸附浮窗，复用系统自带 Edge 无头同步 5h / 7d 真实余量，并通过 `%APPDATA%\Gemini-Pilot-Vault` 执行同盘目录原子互换切号 |
 
 ### 3. 端到端请求流转与多 Agent 协作是如何跑起来的？
@@ -108,7 +109,7 @@ flowchart LR
     Client["L1 交互终端<br/>(Gemini Web/Desktop · Mobile · IDE stdio)"]
     Tunnel["L2 传输与穿透<br/>(Tailscale Funnel · Cloudflare · stdio)"]
     Gateway["L3 网关与安全治理<br/>(HTTP/stdio · OAuth 2.1/PIN · PathPolicy · rate-guard)"]
-    Tools["L4 49 个模块化工具<br/>(File/Batch · Shell/Git · DevTools/CUA · UIA/OCR)"]
+    Tools["L4 54 个模块化工具<br/>(File/Batch · Shell/Git · DevTools/CUA · UIA/OCR)"]
     Agents["L5 多 Agent 并发编排<br/>(Codex · Claude Code · WorkBuddy · Antigravity · Gemini CLI)"]
     HUD["Windows 旁路增强<br/>(hud/widget.py 实时额度浮窗 & 原子切号)"]
 
@@ -122,24 +123,24 @@ flowchart LR
 
 ## 核心能力全景
 
-### 1. 代码工程、水漫公平配额批量工具与 Git（15 工具）
+### 1. 代码工程、水漫公平配额批量工具与 Git
 - **一步完成项目热身（`project_bootstrap`）**：单次调用聚合顶层目录树、Git 状态与近期提交、`package.json` 脚本、`README.md`/`AGENTS.md` 摘录以及关联记忆片段。
 - **水漫公平配额批量查询（`batch_read` / `batch_outline` / `batch_search`）**：在总字符预算（默认 `12,000`）下按最大最小公平配额动态分配每个条目的预算，避免单个大文件吞光配额导致后续文件返回空内容。
 - **无损精准改码与原子回滚（`edit_file` / `batch_edit` / `fs_manage`）**：自动识别并保留原文件 `UTF-8 BOM` 与 `CRLF`/`LF` 换行符；精确匹配失败时支持唯一缩进容错模糊匹配；修改前自动落盘备份，配合 `fs_manage(action="restore_backup")` 一键还原；`batch_edit` 支持跨文件预校验、失败整体回滚以及改后自动执行 `verify` 命令；删除文件默认移入回收站目录而非直接彻底抹除。
 - **安全大文件与加速检索（`read_file` / `find_files` / `grep_search` / `code_outline`）**：超过 `10MB` 的文件自动切换分块流式读取防止 OOM；`grep_search` 若检测到本机安装 `ripgrep (rg)` 自动加速，未安装时无缝回退至纯 Node.js 引擎。
 - **非交互 Git（`git_inspect` / `git_action`）**：强制 `GIT_TERMINAL_PROMPT=0` 防止后台卡死，写操作按动作白名单执行。
 
-### 2. 原生脚本、UTF-8 Shell、进程治理与多 Agent 调度（15 工具）
+### 2. 原生脚本、UTF-8 Shell、进程治理与多 Agent 调度
 - **免 Shell 直跑脚本（`run_script`）**：通过临时 UTF-8 文件直接运行 Node.js（`.cjs` / `.mjs`）与 Python 源码，彻底规避 Windows PowerShell 5.1 吞双引号和编码乱码。
 - **防乱码 Shell 与并发校验（`run_shell` / `run_checks` / `project_diagnostics`）**：Windows 端默认以 UTF-16LE `-EncodedCommand` 执行 PowerShell（超长命令自动切换 UTF-8 BOM 临时脚本），屏蔽冗余 CLIXML 进度流；超长输出保留头部+尾部并将完整日志溢出落盘至 `tmp_captures/spills/`；超时按整棵进程树强制回收。
 - **可插拔多智能体调度（`dispatch_agent` / `dispatch_antigravity` / `dispatch_gemini_cli`）**：支持 `list` 查看本机已检测/已启用代理、`run` 异步派活、`list_skills` / `read_skill` 发现并读取本地 `SKILL.md` 技能；所有代理默认关闭，由用户按需启用。
 - **任务全生命周期管控（`wait_task` / `get_task_status` / `list_tasks` / `cancel_task`）**：支持单任务交互输入（`sendInput`）、增量日志偏移（`stdoutOffset`/`stderrOffset`）、多任务并发等待（`waitMode="any"|"all"`）以及进程树级取消。
 
-### 3. 双栈浏览器控制（2 工具）
+### 3. 双栈浏览器控制
 - **`browser_devtools`**：桥接 `chrome-devtools-mcp` 全量 33 个操作，自动探测本机 `9222` 远程调试端口，未找到时使用独立缓存目录（`~/.cache/gemini-pilot-hub-chrome`）拉起，遇 Profile 锁冲突自动切 `--isolated` 重试，支持快照、脚本求值、网络/控制台捕获、性能追踪与 Lighthouse。
 - **`browser_cua`**：桥接 `cua-driver 0.73.1+`，模拟真实键鼠操作日常登录态浏览器，支持导航、点击、输入、下拉选择、弹窗处理、下载与文件上传。
 
-### 4. Windows 桌面自动化与三套视觉定位（15 工具）
+### 4. Windows 桌面自动化与三套视觉定位
 - **窗口与 UIA 操控（12 工具）**：支持枚举窗口、获取无障碍控件树与 `element_token`、后台静默点击（不支持时自动回退前台）、平滑拖拽、文本输入（含 `literal` 原样输入）、热键、滚动、剪贴板读写（文本/图片/文件）以及单次往返多步连招（`desktop_run_steps`）。
 - **三套视觉定位引擎（3 工具）**：
   - `desktop_ocr_find`：直接调用 Windows 原生离线 **WinRT OCR**（支持中英文与 `a|b` 多关键词），不上传任何截图即可返回精确中心像素坐标并可选立即点击。
@@ -154,19 +155,55 @@ flowchart LR
 
 ---
 
-## 49 个内置工具完整速查表
+## 按客户端分配权限和工具
 
-> 所有 49 个工具均已声明标准 MCP `toolAnnotations`（其中 18 个纯查询工具标记 `readOnlyHint: true`，破坏性操作标记 `destructiveHint: true`）。
+默认提供 54 个工具。建议先在 `core/config.json` 中指定最小的 `allowedRoots`，再选择权限档位。只查看项目可用 `readonly`，需要编辑文件和保存图片可用 `standard`。仅受信的客户端使用默认的 `power`，它可以执行本机命令。未知档位按只读处理。`pauseWrites: true` 可暂停新的写入与执行请求，MCP 返回 `WRITES_PAUSED`，REST 返回 HTTP 423。
+
+| 工具组 | 数量 | 用途 |
+| --- | ---: | --- |
+| `core` | 18 | 文件、图片、批处理、检索、系统检查、流水线和负载管理 |
+| `git` | 2 | 版本查询和变更 |
+| `exec` | 6 | 命令、脚本、诊断、进程和交互终端 |
+| `agents` | 9 | Agent 调度、会话和异步任务 |
+| `memory` | 1 | 客户端记忆与显式交接 |
+| `desktop` | 15 | 桌面操作与视觉定位 |
+| `browser` | 3 | 浏览器控制和人工接管 |
+| `mcp_hub` | 1 | 可选的外部 stdio 聚合，默认关闭 |
+
+`enabledToolGroups` 为空数组时不限制工具组。配置 `clientPaths` 时，以独立的随机路径作为键，值中指定唯一的 `clientId`、独立的 `bearerToken`、`securityProfile` 和 `enabledToolGroups`。每个客户端的权限和工具组只能在全局配置上收紧。`local_memory` 和 `project_bootstrap` 使用该客户端自己的记忆文件，只有显式指定 `scope: "handoff"` 才读写共享交接记录。
+
+### 常用操作
+
+- `run_pipeline` 接收 1 至 15 个 `steps`。每步指定 `tool`、`arguments` 和可选的 `id`，后续步骤可通过 `{{steps.read.text}}` 引用别名为 `read` 的结果。每步都检查权限，整条流水线计一次调用，累计写入字节。默认遇错停止，可用 `returnAllSteps` 和 `maxOutputChars` 控制输出。
+- `terminal_session` 按 `start`、`send`、`read`、`close` 操作。用返回的 `sessionId` 续用进程，按 `nextOffset` 继续读取。`expectRegex` 可等待提示符，超时会尝试结束进程树，检查 `cleanupConfirmed` 确认结果。
+- `system_inspect` 支持 `overview`、`disk`、`directory`、`file_stat`、`toolchain`、`processes`、`ports` 和 `scheduled_tasks`。受限平台或缺少依赖时请先运行 `npm run doctor`。
+- `edit_file` 与 `batch_edit` 的每项编辑可带 `expectedSha256`。单文件 `verify: true` 回读校验，批量 `verify.command` 需要执行权限。批量校验失败默认回滚，发现并发修改时保留现场。用 `fs_manage` 的 `list_checkpoints` 查看记录，核对后用 `restore_checkpoint` 和 `checkpointId` 手动恢复。
+- `browser_ask_user` 可请求用户手动登录。stdio 不弹出系统通知。HTTP 桌面通知可通过 `desktopNotifications: false` 关闭。
+
+### 可选接入
+
+设置 `openapiEnabled: true` 后，同一端口提供 `GET <authorizedBase>/openapi.json` 和 `POST <authorizedBase>/rest/<toolName>`。POST 正文直接传工具参数的 JSON 对象。基础路径沿用传统密钥路径、OAuth 的 `/mcp` 或独立客户端路径。携带 Origin 的请求只允许 `allowedOrigins` 中的精确来源。额度面板仍在基础路径下的 `/quota`，独立客户端需要显式设置 `quotaPanelEnabled: true`。在 OAuth 模式可通过 `POST /oauth/revoke` 撤销授权。
+
+仅在需要外部工具时设置 `mcpHub.enabled: true`，并在 `mcpHub.servers` 配置受信进程的 `command` 和 `args`，或用 `mcpHub.configFiles` 指定含 `mcpServers` 的受信配置文件。`mcp_hub` 提供 `catalog`、`tools`、`call` 和 `reconnect`，完整启用后共 55 个工具。请勿让不受信的项目改写启动命令或配置文件。
+
+## 54 个内置工具完整速查表
+
+> 所有 54 个工具均已声明标准 MCP `toolAnnotations`（其中 19 个纯查询工具标记 `readOnlyHint: true`，破坏性操作标记 `destructiveHint: true`）。
 
 | 领域分类 | 工具名 | 核心能力 | 典型场景 |
 | :--- | :--- | :--- | :--- |
+| **编排与诊断** | `run_pipeline` | 顺序调用工具并引用前序结果 | 批量操作前先读取上下文 |
+| | `terminal_session` | 保持 PowerShell、Bash、Python 或 Node 进程 | 分轮调试 |
+| | `system_inspect` | 用固定查询获取系统信息 | 核对工具链、进程和端口 |
+| **人工协作** | `browser_ask_user` | 提示用户手动处理登录或验证码 | 等待用户确认 |
 | **负载门阀 (2)** | `load_guard_status` | 返回本地 5 分钟滑动窗口指标与当前水位（`NORMAL`/`WARN`/`COMPACT_REQUIRED`） | 长任务中途核查本地负载状态 |
 | | `load_guard_recover` | 保存本地恢复检查点（`context_checkpoints/`）并重置本地门阀窗口 | 触发硬暂停后保存阶段摘要并恢复继续 |
-| **文件与检索 (8)** | `list_dir` | 列出目录内容，默认跳过缓存与构建目录 | 快速浏览目录布局 |
+| **文件与检索 (9)** | `list_dir` | 列出目录内容，默认跳过缓存与构建目录 | 快速浏览目录布局 |
 | | `read_file` | 按行范围读取文件（`>10MB` 自动分块流式读取防 OOM） | 精确查看源码、日志或配置 |
 | | `write_file` | 创建/覆写/追加写入文本文件，附 SHA-256 回执与 60s 防重复追加保护 | 生成新代码、脚本或文档 |
 | | `edit_file` | 局部文本替换，自动保留 BOM 与 CRLF/LF，支持唯一缩进模糊匹配、自动备份与 `dryRun` | 精准修 Bug 与局部重构 |
 | | `fs_manage` | 安全执行 `mkdir`/`copy`/`move`/`delete`/`restore_backup`（删除默认入回收站） | 整理文件或一键撤销误改 |
+| | `save_image_asset` | 从本地文件、Data URL 或安全的公网地址保存并校验图片资源 | 保存模型生成图片或项目视觉素材 |
 | | `find_files` | 按通配符递归定位文件，自动忽略 `node_modules`/`.git`/`build` 等 | 查找目标文件路径 |
 | | `grep_search` | 全目录文本/正则检索（优先自动调用 `rg`，缺失时回退纯 Node），支持 `contextLines` 与 `filesOnly` | 追踪符号定义与引用 |
 | | `code_outline` | 提取单文件类、函数、方法、标题与 JSON 顶层键及行号 | 阅读大文件前先看骨架省上下文 |
@@ -243,7 +280,7 @@ flowchart LR
 ### 方式一：Windows 一键安装（推荐，自动生成桌面运维 `.cmd`）
 
 ```powershell
-git clone https://github.com/mattan/gemini-pilot-hub.git
+git clone https://github.com/whishi47/gemini-pilot-hub.git
 cd gemini-pilot-hub
 
 # 一键安装依赖、生成强随机 core/config.json、扫描本机 CLI 智能体
@@ -304,7 +341,7 @@ npm run verify
 ### 方式二：macOS / Linux 安装与启动
 
 ```bash
-git clone https://github.com/mattan/gemini-pilot-hub.git
+git clone https://github.com/whishi47/gemini-pilot-hub.git
 cd gemini-pilot-hub
 
 bash scripts/setup.sh
@@ -341,7 +378,7 @@ bash scripts/start.sh          # 交互选择 Tailscale / Cloudflare / Local 模
 ### 方案 A：Tailscale Funnel（零域名免费永久 HTTPS，推荐）
 1. 安装并登录 [Tailscale](https://tailscale.com/)，在 Tailscale 后台启用 **MagicDNS** 与 **Funnel**。
 2. 运行 `node core/daemon.mjs --tailscale`（或在 `core/config.json` 中设置 `"tunnelMode": "tailscale-funnel"`）。
-3. 守护进程会自动探测你的 `*.ts.net` 域名，将完整接入地址写入 `core/current-public-url.txt`，并自动对外网 `/health` 做连通性自检。
+3. 守护进程会自动探测你的 `*.ts.net` 域名，将 MCP 接入地址写入 `core/current-public-url.txt`，将跨平台额度面板地址写入 `core/current-quota-panel-url.txt`，并自动对外网 `/health` 做连通性自检。
 
 ### 方案 B：Cloudflare Named Tunnel（自有固定域名）
 ```powershell
@@ -462,36 +499,14 @@ pip install -r hud/requirements.txt
 
 ---
 
-## 核心配置参考（`core/config.json`）
-
-完整示例见 [`core/config.example.json`](./core/config.example.json)。大多数配置修改后 **2 秒内自动热重载**（端口与监听地址变更需重启服务）：
-
-| 配置键 | 默认值 | 说明 |
-| :--- | :--- | :--- |
-| `host` / `port` | `"127.0.0.1"` / `28790` | 本机 HTTP 监听地址与端口 |
-| `authMode` | `"legacy"` | `"legacy"`（SecretPath 直连）或 `"oauth2"`（OAuth 2.1 + PIN） |
-| `secretPath` / `requireBearerHeader` | 随机 32 位 hex / `false` | Legacy 模式的私密路径与可选 Bearer 二次校验 |
-| `oauthRotateRefreshTokens` | `false` | 设为 `true` 时每次 `refresh_token` 刷新自动轮换并作废旧令牌 |
-| `allowAllPaths` / `allowedRoots` | `false` / `[USER_HOME]` | 文件系统访问根目录白名单（强制 `realpathSync` 防软链逃逸） |
-| `sensitivePathGuard` / `blockedPaths` | `true` / `[]` | 敏感文件黑名单保护与自定义额外屏蔽路径 |
-| `secretShield` | `true` | 自动识别并脱敏工具输出中的 API Key、Token 与私钥 |
-| `readOnlyMode` / `disableShell` | `false` / `false` | 实时热切换全局只读模式与禁用 Shell/脚本执行 |
-| `tunnelMode` / `publicDomain` / `tunnelProxy` | `""` / `""` / `""` | 默认穿透模式、自有域名与可选 Cloudflare 代理地址 |
-| `hudWidget` / `pythonPath` | `false` / `""` | 是否由守护进程自动托管 `hud/widget.py` 及自定义 Python 路径 |
-| `preventSleep` | `true` | 服务运行时阻止系统空闲休眠（Win/macOS/Linux 三端适配） |
-| `maxOutputChars` | `24000` | 单次命令输出回传上限（超长内容自动保头尾并全文落盘） |
-| `loadGuard` | 见示例文件 | 5 分钟本地滑动窗口软/硬阈值与批量读取默认字符预算 |
-
----
-
 ## 安全边界与合规说明
 
 ### 多层本地防线
 1. **目录边界与防逃逸**：默认 `allowAllPaths: false`，所有文件读写、批量操作与浏览器上传均经过 `PathPolicy` 与 `fs.realpathSync` 校验，阻断 `..` 路径穿越、符号链接与 Windows Junction 逃逸。
 2. **敏感路径硬黑名单**：默认禁止 AI 读取或修改 `config.json`、`oauth-state.json`、`hud-accounts.json`、`usage-profiles/`、`Gemini-Pilot-Vault/`、`.ssh/`、`.aws/`、浏览器 Cookie/Login Data 等高敏文件。
 3. **Secret Shield 输出脱敏**：自动检测返回文本中的常见密钥格式并替换为脱敏标记，避免无意间把本机凭据回传至云端对话。
-4. **单行 JSONL 审计与 SHA-256 写入回执**：全部工具调用记录脱敏写入审计日志；`write_file` 与 `edit_file` 自动记录内容摘要并支持 60 秒内防网络重试重复追加。
-5. **零网页后台端口**：不监听多余管理端口，消除本地横向越权与 CSRF 风险。
+4. **单行 JSONL 审计与 SHA-256 写入回执**：全部工具调用记录脱敏写入审计日志；`write_file`、`edit_file` 与 `save_image_asset` 自动记录内容摘要、请求号和结果状态，并支持网络重试防重复追加。
+5. **零网页后台端口**：额度面板复用已经鉴权的 MCP HTTP 入口，不监听多余管理端口。
 
 ### 账号与使用合规
 - 本项目仅通过官方标准 MCP 协议、官方未修改本地 CLI 及用户自行申请的正规 API Key 运行，**不逆向客户端、不窃取或转发官方 OAuth 凭证、不提供裸模型反代**。
@@ -499,67 +514,13 @@ pip install -r hud/requirements.txt
 
 ---
 
-## 仓库目录结构
-
-```text
-gemini-pilot-hub/
-├── core/
-│   ├── mcp-server.mjs          极薄入口（HTTP / stdio / --oauth-pin）
-│   ├── daemon.mjs              守护进程（MCP 子进程、防休眠、隧道与 HUD 托管）
-│   ├── daemon-tunnel.mjs       Tailscale Funnel / Cloudflare Named & Quick 控制器
-│   ├── oauth2.mjs              OAuth 2.1 + PKCE + 持久化一次性 PIN 网关
-│   ├── security.mjs            SecretMasker / PathPolicy / AuditTrail / ReceiptLedger
-│   ├── rate-guard.mjs          5 分钟滑动窗口负载门阀
-│   ├── logger.mjs              按天滚动日志器
-│   ├── bridge-stdio.mjs        公共 Stdio MCP 桥接基类
-│   ├── bridge-cua.mjs          Windows 桌面与浏览器 CUA 桥接
-│   ├── bridge-devtools.mjs     Chrome DevTools 桥接（33 动作）
-│   ├── win32-ocr.ps1           Windows 离线 WinRT OCR 脚本
-│   ├── win32-match.ps1         Windows 内联 C# 多尺度 NCC 模板找图脚本
-│   ├── config.example.json     完整配置示例
-│   ├── tunnel-config.example.yml  Cloudflare Named Tunnel 配置示例
-│   ├── server/                 配置热重载、任务注册表、进程工具、大文件读取、Agent 派发、HTTP 网关
-│   ├── runtime/                文件、检索、批量公平配额、执行诊断、记忆与视觉引擎
-│   └── tools/                  49 个工具的 8 领域声明式注册模块 + 统一包装器
-├── hud/
-│   ├── widget.py               Windows PyQt6 顶部吸附额度浮窗与原子切号器
-│   └── requirements.txt        浮窗 Python 依赖清单
-├── ops/
-│   ├── panel.cmd               Windows 交互式运维面板（GBK + CRLF）
-│   ├── status.ps1              查看运行状态、端点与日志
-│   ├── restart.ps1 / stop.ps1  安全重启与停止服务
-│   ├── logs.ps1                查看今日守护与错误日志
-│   ├── watchdog.ps1            健康巡检看门狗
-│   └── register-autostart.ps1  注册 Windows 开机自启计划任务
-├── scripts/
-│   ├── setup.ps1 / setup.sh    跨平台初始化脚本（Windows 默认生成桌面 .cmd）
-│   ├── start.sh                macOS / Linux 交互启动器
-│   └── verify.mjs              隔离端口端到端验收脚本
-├── tests/
-│   └── core.test.mjs           核心引擎、安全、OAuth 2.1（含刷新防重放）与门阀单元测试
-├── assets/
-│   ├── logo.svg                    项目图标
-│   ├── architecture-layers.svg     五层端到端架构全景图（中文 SVG）
-│   ├── architecture-layers-en.svg  五层端到端架构全景图（英文 SVG）
-│   ├── multi-agent-flow.svg        端到端请求流转与多 Agent 编排图（中文 SVG）
-│   └── multi-agent-flow-en.svg     端到端请求流转与多 Agent 编排图（英文 SVG）
-├── README.md                       中文完整文档
-├── README_EN.md                    English Documentation
-├── CHANGELOG.md                    版本变更记录
-├── SECURITY.md                     安全漏洞披露策略
-└── LICENSE                         AGPL-3.0-only 开源许可证
-```
-
----
-
 ## 测试与质量验收
 
 ```powershell
-# 1. 运行核心单元测试（8 项用例，使用 Node 内置 node:test，零额外测试依赖）
+npm run check
 npm test
-
-# 2. 在隔离临时端口（28990）运行端到端实测（5 项核心断言）
 npm run verify
+npm run doctor
 ```
 
 ---
@@ -589,6 +550,12 @@ npm run verify
 
 `cua-driver` 是 Windows 桌面操控的可选外部组件。若你只需要文件、代码搜索、Shell、Git、多 Agent 派活和 Chrome DevTools 功能，完全无需安装 `cua-driver`，其余核心工具均可正常使用。
 </details>
+
+---
+
+## 更新日志
+
+当前本地候选版本为 **v2.0.0**，完整记录请查看 [`CHANGELOG.md`](./CHANGELOG.md)。
 
 ---
 

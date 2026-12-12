@@ -46,7 +46,7 @@
   <rect width="1280" height="760" rx="18" fill="url(#bgGradEn)"/>
 
   <text x="36" y="48" class="title">Gemini Pilot Hub — Five-Layer Architecture</text>
-  <text x="36" y="72" class="subtitle">From Cloud AI &amp; Local IDE Clients to 49 Modular Tools &amp; Multi-Agent Orchestration · Zero Admin UI Surface · Windows PyQt6 HUD</text>
+  <text x="36" y="72" class="subtitle">From Cloud AI &amp; Local IDE Clients to 54 Modular Tools &amp; Multi-Agent Orchestration · Cross-Platform Quota Panel · Windows PyQt6 HUD</text>
 
   <!-- LAYER 1 -->
   <rect x="36" y="96" width="930" height="102" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" filter="url(#cardShadowEn)"/>
@@ -117,7 +117,7 @@
 
   <!-- LAYER 4 -->
   <rect x="36" y="484" width="930" height="108" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" filter="url(#cardShadowEn)"/>
-  <text x="54" y="506" class="layer-tag">LAYER 4 · MODULAR TOOL CORE (49 ANNOTATED TOOLS · core/tools/* &amp; core/runtime/*)</text>
+  <text x="54" y="506" class="layer-tag">LAYER 4 · MODULAR TOOL CORE (54 ANNOTATED TOOLS · core/tools/* &amp; core/runtime/*)</text>
 
   <rect x="54" y="518" width="212" height="60" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
   <text x="68" y="540" class="card-title">File / Search / Batch (13)</text>

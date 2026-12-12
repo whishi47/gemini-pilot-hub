@@ -1,5 +1,7 @@
 // Gemini Pilot Hub - 全局单例上下文组装层
 // SPDX-License-Identifier: AGPL-3.0-only
+import { APP_VERSION } from "../version.mjs";
+import { fileURLToPath } from "node:url";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -30,7 +32,7 @@ import { sliceIncrementalTail, TaskRegistry } from "./task-registry.mjs";
 import { extractFileLineSlice, sliceTailLines } from "./text-reader.mjs";
 
 const IS_WIN = process.platform === "win32";
-const ROOT_DIR = path.resolve(import.meta.dirname, "..");
+const ROOT_DIR = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
 const IS_STDIO_MODE = process.argv.includes("--stdio") || process.env.MCP_TRANSPORT === "stdio";
 const USER_HOME = process.env.USERPROFILE || process.env.HOME || "";
 const LOCAL_APPDATA = process.env.LOCALAPPDATA || path.join(USER_HOME, "AppData", "Local");
@@ -39,16 +41,6 @@ const DATA_DIR = path.resolve(
   process.env.GEMINI_PILOT_DATA_DIR || (IS_NPM_PKG && USER_HOME ? path.join(USER_HOME, ".gemini-pilot-hub") : ROOT_DIR)
 );
 
-function readPackageVersion() {
-  try {
-    const raw = fs.readFileSync(path.join(ROOT_DIR, "..", "package.json"), "utf8").replace(/^\uFEFF/, "");
-    const parsed = JSON.parse(raw);
-    if (parsed?.version) return String(parsed.version);
-  } catch {}
-  return "1.0.0";
-}
-
-const APP_VERSION = readPackageVersion();
 const CONFIG_PATH = path.join(DATA_DIR, "config.json");
 const TASKS_DIR = path.join(DATA_DIR, "tasks");
 const TMP_CAPTURES_DIR = path.join(DATA_DIR, "tmp_captures");

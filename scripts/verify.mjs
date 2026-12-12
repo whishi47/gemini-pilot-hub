@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { TOOL_GROUPS, listToolNames } from "../core/tools/tool-groups.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
@@ -5,9 +7,9 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 
-const ROOT = path.resolve(import.meta.dirname, "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGE = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8").replace(/^\uFEFF/, ""));
-const PORT = 28990;
+const PORT = 28990;  // 临时验证实例不使用用户服务端口。
 const SECRET = `/mcp-verify-${crypto.randomBytes(12).toString("hex")}`;
 const BASE = `http://127.0.0.1:${PORT}`;
 const MCP_URL = `${BASE}${SECRET}`;
@@ -58,6 +60,42 @@ child.stderr.on("data", (b) => { bootLog += b.toString("utf8"); });
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
+}
+
+/** 校对实际注册结果与中英两份工具表，区分默认工具和显式开启的聚合器。 */
+function verifyManifest(tools) {
+  const read = file => fs.readFileSync(path.join(ROOT, file), "utf8");
+  const names = listToolNames();
+  const count = PACKAGE.mcpToolCount;
+  const grouped = Object.values(TOOL_GROUPS).reduce((total, group) => total + group.size, 0);
+  assert(names.length === grouped && grouped === count + 1, "duplicate or missing tool group entry");
+  const defaults = names.filter(name => name !== "mcp_hub").sort();
+  assert(defaults.join() === tools.map(t => t.name).sort().join(), "tool groups differ from MCP");
+  for (const file of ["README.md", "README_EN.md"]) {
+    const doc = read(file);
+    assert(doc.includes(`version-v${PACKAGE.version}-`) && doc.includes(`Tools-${count}%20Built`), file + " badges mismatch");
+    const rows = Array.from(doc.matchAll(/^\|[^|]*\| `([a-z_]+)` \|/gm), m => m[1]).sort();
+    assert(rows.join() === defaults.join(), file + " tool table mismatch");
+    for (const [group, members] of Object.entries(TOOL_GROUPS)) {
+      assert(doc.includes("| `" + group + "` | " + members.size + " |"), file + " group mismatch " + group);
+    }
+  }
+  assert(read("CHANGELOG.md").includes(`## [${PACKAGE.version}]`), "changelog mismatch");
+  // 发布包只附带文档，仓库还须检查锁文件和静态官网。
+  if (fs.existsSync(path.join(ROOT, "package-lock.json"))) {
+    const lock = JSON.parse(read("package-lock.json"));
+    assert(lock.version === PACKAGE.version && lock.packages[""].version === PACKAGE.version, "lock mismatch");
+  }
+  if (fs.existsSync(path.join(ROOT,"docs/index.html"))) {
+    const site = read("docs/index.html");
+    assert(site.includes("v" + PACKAGE.version) && site.includes(`<strong>${count}</strong>`), "site mismatch");
+    const script = read("docs/script.js");
+    assert(script.includes(count + " 个本地工具") && script.includes(count + " local tools"), "site language mismatch");
+    for (const [, asset] of site.matchAll(/(?:src|href)="((?:\.\/)?(?:media\/[^"]+|logo.svg|styles.css|script.js))"/g)) {
+      assert(fs.existsSync(path.join(ROOT, "docs", asset)), "site resource missing " + asset);
+    }
+  }
+  console.log(`[verify] v${PACKAGE.version} · ${count} default tools + mcp_hub · ${Object.keys(TOOL_GROUPS).length} groups PASS`);
 }
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
@@ -143,8 +181,9 @@ try {
 
   const list = await mcpPost("tools/list", {}, 100);
   const tools = list.result?.tools || [];
-  const expectedToolCount = Number(PACKAGE.mcpToolCount) || 50;
+  const expectedToolCount = Number(PACKAGE.mcpToolCount);
   assert(tools.length === expectedToolCount, `expected ${expectedToolCount} tools, got ${tools.length}`);
+  verifyManifest(tools);
   assert(!tools.some((t) => t.name === LEGACY_BUILD_TOOL), "legacy build tool still registered");
   assert(tools.every((t) => t.annotations && typeof t.annotations === "object"), "some tools lack annotations");
   console.log(`[verify] 3. tools/list = ${tools.length} tools, all annotated, no legacy build tool PASS`);

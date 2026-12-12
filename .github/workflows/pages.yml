@@ -27,10 +27,15 @@ jobs:
         uses: actions/configure-pages@v5
         with:
           enablement: true
+      - name: Stage public website only
+        run: |
+          mkdir _site
+          cp docs/.nojekyll docs/logo.svg docs/index.html docs/script.js docs/styles.css _site/
+          cp -R docs/media _site/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: docs
+          path: _site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

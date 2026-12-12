@@ -1,5 +1,6 @@
 // Gemini Pilot Hub - Chrome DevTools 桥接。
 // SPDX-License-Identifier: AGPL-3.0-only
+import { APP_VERSION } from "./version.mjs";
 import fs from "node:fs";
 import dns from "node:dns/promises";
 import os from "node:os";
@@ -14,7 +15,7 @@ const DEFAULT_SCRIPT = HOME
 
 class BrowserBridge extends StdioMcpBridge {
   constructor() {
-    super({ label: "devtools-bridge", clientName: "gemini-pilot-hub-devtools-bridge", clientVersion: "1.1.0" });
+    super({ label: "devtools-bridge", clientName: "gemini-pilot-hub-devtools-bridge", clientVersion: APP_VERSION });
     Object.assign(this, {
       script: DEFAULT_SCRIPT,
       node: process.execPath || "node",

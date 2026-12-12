@@ -1,5 +1,6 @@
 // Gemini Pilot Hub - 桌面 CUA 桥接。
 // SPDX-License-Identifier: AGPL-3.0-only
+import { APP_VERSION } from "./version.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { StdioMcpBridge } from "./bridge-stdio.mjs";
@@ -24,7 +25,7 @@ class DesktopBridge extends StdioMcpBridge {
     super({
       label: "cua-bridge",
       clientName: "gemini-pilot-hub-cua-bridge",
-      clientVersion: "1.0.0",
+      clientVersion: APP_VERSION,
       structuredTextTools: STRUCTURED_TEXT_TOOLS
     });
     this.binaryPath = defaultDriverPath();

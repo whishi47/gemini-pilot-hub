@@ -1,23 +1,34 @@
 {
   "name": "gemini-pilot-hub",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "mcpToolCount": 54,
   "mcpName": "io.github.mattan/gemini-pilot-hub",
   "license": "AGPL-3.0-only",
   "type": "module",
-  "description": "Cross-platform Streamable HTTP & stdio MCP server with 50 local tools, five-minute load guard, OAuth 2.1 one-time PIN, Secret Shield and a Windows desktop quota HUD.",
+  "description": "Cross-platform Streamable HTTP & stdio MCP server with 54 default local tools and optional stdio aggregation, five-minute load guard, OAuth 2.1 one-time PIN, Secret Shield and a Windows desktop quota HUD.",
   "bin": {
     "gemini-pilot-hub": "./core/daemon.mjs",
     "gemini-pilot-hub-server": "./core/mcp-server.mjs"
   },
   "files": [
-    "core",
-    "hud",
-    "ops",
-    "scripts",
-    "assets/logo.svg",
+    "core/*.mjs",
+    "core/server/*.mjs",
+    "core/runtime/*.mjs",
+    "core/tools/*.mjs",
+    "core/win32-*.ps1",
+    "core/config.example.json",
+    "core/tunnel-config.example.yml",
+    "hud/widget.py",
+    "hud/requirements.txt",
+    "ops/*.ps1",
+    "ops/panel.cmd",
+    "scripts/*.mjs",
+    "scripts/*.sh",
+    "scripts/*.ps1",
+    "assets/*.svg",
     "assets/logo-gemini-pilot.png",
     "README.md",
+    "README_EN.md",
     "CHANGELOG.md",
     "SECURITY.md",
     "LICENSE"
@@ -44,13 +55,13 @@
     "tailscale-funnel",
     "cloudflare-tunnel"
   ],
-  "homepage": "https://github.com/mattan/gemini-pilot-hub",
+  "homepage": "https://github.com/whishi47/gemini-pilot-hub",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mattan/gemini-pilot-hub.git"
+    "url": "git+https://github.com/whishi47/gemini-pilot-hub.git"
   },
   "bugs": {
-    "url": "https://github.com/mattan/gemini-pilot-hub/issues"
+    "url": "https://github.com/whishi47/gemini-pilot-hub/issues"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -59,6 +70,7 @@
     "start": "node core/mcp-server.mjs",
     "start:stdio": "node core/mcp-server.mjs --stdio",
     "daemon": "node core/daemon.mjs",
+    "check": "node scripts/check.mjs",
     "doctor": "node core/doctor.mjs",
     "verify": "node scripts/verify.mjs",
     "test": "node --test"

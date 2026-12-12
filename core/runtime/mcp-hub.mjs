@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { APP_VERSION } from "../version.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import {createHash} from "node:crypto";
@@ -62,7 +63,7 @@ export function createMcpHubManager() {
             command: spec.command, args, cwd: spec.cwd ? resolvePath(spec.cwd) : undefined,
             stderr: "ignore", env: {GEMINI_PILOT_CHILD:"1"}
         });
-        const client = new Client({name:"gemini-pilot-connector", version:"1.0.0"});
+        const client = new Client({name:"gemini-pilot-connector", version: APP_VERSION});
         const item = {client, transport, signature};
         let timer;
         try {
