@@ -6,7 +6,9 @@ import os from "node:os";
 import { checkToolPolicy, isProtectedPath, maskNestedSecrets, maskSecretValues, mergeMonotonicPolicy } from "../core/security.mjs";
 import { isToolEnabledForGroups } from "../core/tools/tool-groups.mjs";
 import { applyTextPatch, setupPatchBackupTarget, createCheckpointStore } from "../core/runtime/fs-ops.mjs";
-import { patchManyFiles } from "../core/runtime/batch-ops.mjs";
+import { ConfigManager } from "../core/server/config-store.mjs";
+import { writeUtf8File } from "../core/runtime/fs-ops.mjs";
+import { readManyFiles, patchManyFiles } from "../core/runtime/batch-ops.mjs";
 import { locatePaths, scanTextMatches } from "../core/runtime/search-ops.mjs";
 import { extractFileLineSlice } from "../core/server/text-reader.mjs";
 import { TaskRegistry } from "../core/server/task-registry.mjs";
@@ -21,6 +23,8 @@ test("安全策略只收紧，空交集和未知分组禁止调用", () => {
     const merged = mergeMonotonicPolicy({ securityProfile: "standard", enabledToolGroups: ["core"] },
         { securityProfile: "power", enabledToolGroups: ["exec"] });
     assert.equal(merged.securityProfile, "standard");
+    assert.equal(mergeMonotonicPolicy({securityProfile:null}).securityProfile, "readonly");
+    assert.equal(isToolEnabledForGroups("read_file", mergeMonotonicPolicy({}, {enabledToolGroups:"core"}).enabledToolGroups),false);
     assert.equal(isToolEnabledForGroups("read_file", merged.enabledToolGroups), false);
     assert.equal(isToolEnabledForGroups("read_file", ["typo"]), false);
     for (const tool of ["terminal_session", "mcp_hub", "run_shell", "dispatch_agent"]) {
@@ -50,6 +54,8 @@ test("拒改非法编码与过期摘要，批量检查点先全量验证再恢�
     const edit = { filePath, target: "abc", replacement: "new" };
     for (const bytes of [[255, 254, 65, 0], [0, 1], [193, 192]]) {
         fs.writeFileSync(filePath, Buffer.from(bytes));
+        assert.throws(() => writeUtf8File({filePath,content:"text"}));
+        assert.deepEqual(fs.readFileSync(filePath),Buffer.from(bytes));
         assert.throws(() => applyTextPatch(edit));
         assert.throws(() => patchManyFiles([edit], String));
     }
@@ -67,6 +73,10 @@ test("拒改非法编码与过期摘要，批量检查点先全量验证再恢�
     assert.throws(restore);
     assert.equal(fs.readFileSync(filePath, "utf8"), "new");
     fs.writeFileSync(meta, original);
+    fs.writeFileSync(b, "another writer");
+    assert.throws(() => store.restoreCheckpoint({checkpointId, resolveAllowedPath:String, automatic:true}), /回滚冲突/);
+    assert.equal(fs.readFileSync(filePath, "utf8"), "new");
+    assert.equal(fs.readFileSync(b,"utf8"),"another writer");
     assert.equal(restore().restored.length, 2);
     assert.equal(fs.readFileSync(b, "utf8"), "abc");
     // 在 POSIX 文件系统上验证脚本权限与只读位。
@@ -91,6 +101,34 @@ test("搜索恰好 N 项不截断，N+1 项才截断，拒绝反向行号", t =>
     assert.equal(result.truncated, true);
     assert.equal(result.matches.length, 1);
     assert.throws(() => extractFileLineSlice(file, 3, 1));
+});
+
+test("热重载移除旧客户端和自定义选项，落盘失败保持原策略", t => {
+    const root = fixture(t);
+    const configPath = path.join(root, "config.json");
+    const manager = new ConfigManager({configPath, userHome:root, localAppData:root, pollIntervalMs:0});
+    const reference = manager.data;
+    manager.patchAndSave({clientPaths:{alpha:{}}, temporary:true});
+    fs.writeFileSync(configPath,JSON.stringify({securityProfile:"readonly"}));
+    manager.lastMtime = -1;
+    manager.syncIfModified();
+    assert.equal(manager.data,reference);
+    assert.deepEqual(reference.clientPaths,{});
+    assert.equal(reference.temporary,undefined);
+    fs.unlinkSync(configPath);
+    fs.mkdirSync(configPath);
+    assert.throws(() => manager.patchAndSave({securityProfile:"power"}));
+    assert.equal(reference.securityProfile,"readonly");
+    assert.deepEqual(fs.readdirSync(root),["config.json"]);
+});
+
+test("写入摘要冲突和批量读取小预算均保持边界", t => {
+    const filePath = path.join(fixture(t), "a.txt");
+    fs.writeFileSync(filePath,"abc".repeat(1000));
+    assert.throws(() => writeUtf8File({filePath,content:"new",expectedSha256:"0".repeat(64)}), /SHA/);
+    const read = readManyFiles([{filePath},{filePath}],String,{maxTotalChars:50});
+    assert.equal(read.results[0].ok,true);
+    assert.ok(read.totalReturnedChars <= 50);
 });
 
 test("异步任务分片解码及大日志关闭后可立即读取", async t => {

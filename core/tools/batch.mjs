@@ -55,13 +55,13 @@ export function registerBatchTools(server) {
         const res = patchManyFiles(edits, resolveAllowedPath, { dryRun, rollbackOnFail, checkpointStore });
         if (!dryRun && verify?.command) {
           try {
-          const vCwd = verify.cwd ? resolveAllowedPath(verify.cwd) : path.dirname(resolveAllowedPath(edits[0].filePath));
-          const checkRes = await executeChecks(
-            [{ name: "verify", command: verify.command, cwd: vCwd, timeoutSec: verify.timeoutSec || 30 }],
-            resolveAllowedPath,
-            { timeoutSec: verify.timeoutSec || 30 }
-          );
-          res.verify = checkRes.results[0];
+            const vCwd = verify.cwd ? resolveAllowedPath(verify.cwd) : path.dirname(resolveAllowedPath(edits[0].filePath));
+            const checkRes = await executeChecks(
+              [{ name: "verify", command: verify.command, cwd: vCwd, timeoutSec: verify.timeoutSec || 30 }],
+              resolveAllowedPath,
+              { timeoutSec: verify.timeoutSec || 30 }
+            );
+            res.verify = checkRes.results[0];
           } catch (error) {
             // 校验进程无法启动或目录失效也必须进入回滚分支。
             res.verify = { ok: false, error: error.message };
@@ -71,7 +71,7 @@ export function registerBatchTools(server) {
             res.error = "编辑后校验失败。";
             if (rollbackOnFail && res.checkpoint?.checkpointId) {
               try {
-                res.rollback = checkpointStore.restoreCheckpoint({ checkpointId: res.checkpoint.checkpointId, resolveAllowedPath });
+                res.rollback = checkpointStore.restoreCheckpoint({ checkpointId: res.checkpoint.checkpointId, resolveAllowedPath, automatic: true });
               } catch (error) {
                 res.rollback = { ok: false, error: error?.message || String(error) };
               }
@@ -139,11 +139,7 @@ export function registerBatchTools(server) {
     run: async ({ projectDir, maxChars }) => {
         const resolved = resolveAllowedPath(projectDir);
         recordAudit("project_bootstrap", { resolved });
-        const homeDir = process.env.USERPROFILE || process.env.HOME || "";
-        const defaultMemDir = path.join(homeDir, ".gemini", "config", "plugins", "agy-memory", "memory");
-        const memoryPath = config.memoryFilePath || path.join(defaultMemDir, "MEMORY.md");
-        const sidecarPath = path.join(path.dirname(memoryPath), "MEMORY.gemini.md");
-        const res = await assembleProjectSnapshot(resolved, { memoryPath, sidecarPath, maxChars });
+        const res = await assembleProjectSnapshot(resolved, { ...ctx.memoryPaths(), resolveAllowedPath, maxChars });
         if (updateState.updateAvailable) {
           res.updateNotice = `New Gemini Pilot Hub v${updateState.latest} is available (current v${APP_VERSION}). Update via 'git pull' or ${updateState.releaseUrl}`;
         }

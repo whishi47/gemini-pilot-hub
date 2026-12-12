@@ -174,7 +174,7 @@ class PathPolicy {
       }
       dirs.push(path.join(this.dataDir, "usage-profile"));
       dirs.push(path.join(this.dataDir, "usage-profiles"));
-      for (const name of ["config.json", "config.json.tmp", "oauth-state.json", "oauth-state.json.tmp", "tunnel-config.yml", "current-public-url.txt", "current-quota-panel-url.txt", "hud-accounts.json"]) {
+      for (const name of ["config.json", "config.json.tmp", "oauth-state.json", "oauth-state.json.tmp", "tunnel-config.yml", "current-public-url.txt", "current-quota-panel-url.txt", "hud-accounts.json", "file-receipts.jsonl", "file-receipts.jsonl.1", "audit.jsonl", "audit.jsonl.1", "audit.log", "audit.log.1"]) {
         files.push(path.join(this.dataDir, name));
       }
     }
@@ -440,6 +440,25 @@ class ReceiptLedger {
     this.windowMs = dedupeWindowMs;
     this.recent = new Map();
     fs.mkdirSync(dataDir, { recursive: true });
+    // 重启与日志轮转后仅恢复近期回执，损坏的末行不影响已完整写入的记录。
+    for (const file of [`${this.receiptsPath}.1`, this.receiptsPath]) {
+      if (!fs.existsSync(file)) { continue; }
+      const fd = fs.openSync(file, "r");
+      try {
+        const size = fs.fstatSync(fd).size;
+        const tail = Buffer.alloc(Math.min(size, 512 * 1024));
+        fs.readSync(fd, tail, 0, tail.length, size - tail.length);
+        for (const row of tail.toString("utf8").trimEnd().split("\n").slice(-300)) {
+          let receipt;
+          try { receipt = JSON.parse(row); } catch { continue; }
+          const atMs = Date.parse(receipt?.ts);
+          if (receipt?.dedupeHash && Number.isFinite(atMs) && atMs <= Date.now()) {
+            this.recent.set(receipt.dedupeHash, { atMs, receipt });
+          }
+        }
+      } finally { fs.closeSync(fd); }
+    }
+    this.#prune();
   }
 
   #hash(value) {
@@ -470,12 +489,16 @@ class ReceiptLedger {
     this.#prune();
     const payloadHash = this.#hash(Buffer.from(String(payload ?? ""), "utf8"));
     const normalized = CASE_FOLD ? path.resolve(filePath).toLowerCase() : path.resolve(filePath);
-    const key = idempotencyKey
+    const key = this.#hash(idempotencyKey
       ? `idem:${op}:${normalized}:${String(idempotencyKey).slice(0, 128)}`
-      : `auto:${op}:${normalized}:${payloadHash}`;
+      : `auto:${op}:${normalized}:${payloadHash}`);
     const prior = this.recent.get(key);
     if (!prior) return { duplicate: false, key, payloadHash };
     if (Date.now() - prior.atMs > (idempotencyKey ? 300_000 : this.windowMs)) return { duplicate: false, key, payloadHash };
+    // 同一个业务键不能用于提交不同内容。
+    if (idempotencyKey && prior.receipt.payloadHash !== payloadHash) {
+      throw new Error("IDEMPOTENCY_CONFLICT 该幂等键已用于其他内容");
+    }
     const current = this.computeFileSha256(filePath);
     if (current && prior.receipt.sha256After && current === prior.receipt.sha256After) {
       return { duplicate: true, key, payloadHash, priorReceipt: prior.receipt };
@@ -494,13 +517,13 @@ class ReceiptLedger {
       bytesBefore: bytesBefore ?? 0,
       bytesAfter: bytesAfter ?? 0,
       changed: Boolean(changed),
+      dedupeHash: key || undefined,
       payloadHash
     };
     if (key) this.recent.set(key, { atMs: Date.now(), receipt });
     try {
       if (fs.existsSync(this.receiptsPath) && fs.statSync(this.receiptsPath).size > this.maxBytes) {
         const backup = `${this.receiptsPath}.1`;
-        try { fs.rmSync(backup, { force: true }); } catch {}
         fs.renameSync(this.receiptsPath, backup);
       }
       fs.appendFileSync(this.receiptsPath, JSON.stringify(receipt) + "\n", "utf8");
@@ -519,7 +542,7 @@ const masker = new SecretMasker();
  */
 export function evaluateSecurityProfile(profile, { readOnlyMode = false } = {}) {
   if (readOnlyMode) return "readonly";
-  const normalized = String(profile ?? "power").trim().toLowerCase();
+  const normalized = String(profile === undefined ? "power" : profile).trim().toLowerCase();
   return Object.prototype.hasOwnProperty.call(SECURITY_PROFILE_RANK, normalized) ? normalized : "readonly";
 }
 
@@ -551,8 +574,11 @@ export function mergeMonotonicPolicy(globalPolicy = {}, clientPolicy = {}) {
   const globalProfile = evaluateSecurityProfile(global.securityProfile, { readOnlyMode: global.readOnlyMode });
   const clientProfile = evaluateSecurityProfile(client.securityProfile, { readOnlyMode: client.readOnlyMode });
   const profile = SECURITY_PROFILE_RANK[clientProfile] < SECURITY_PROFILE_RANK[globalProfile] ? clientProfile : globalProfile;
-  const globalGroups = Array.isArray(global.enabledToolGroups) ? global.enabledToolGroups.map(String) : [];
-  const clientGroups = Array.isArray(client.enabledToolGroups) ? client.enabledToolGroups.map(String) : [];
+  // 未配置和空数组维持兼容，错误类型不得意外放开全部工具。
+  const asGroups = value => value === undefined ? [] : Array.isArray(value)
+    ? value.map(group => String(group).trim().toLowerCase()) : ["!none"];
+  const globalGroups = asGroups(global.enabledToolGroups);
+  const clientGroups = asGroups(client.enabledToolGroups);
   const enabledToolGroups = globalGroups.length === 0
     ? clientGroups
     : clientGroups.length === 0

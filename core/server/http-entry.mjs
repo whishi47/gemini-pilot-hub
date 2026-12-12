@@ -431,7 +431,7 @@ export class PilotHttpGateway {
       const mode = this.currentAuthMode(cfg);
       if (mode === "oauth2") {
         console.log(`[gemini-pilot-hub] HTTP MCP ready: http://${bindHost}:${bindPort}/mcp (OAuth 2.1 + PIN)`);
-        console.log(`[gemini-pilot-hub] OAuth 2.1 One-Time PIN: ${this.ctx.oauth2.getPin()}`);
+        console.log("[gemini-pilot-hub] View approval PIN locally with --oauth-pin");
         console.log(`[gemini-pilot-hub] Cross-platform quota panel: http://${bindHost}:${bindPort}/quota-panel (OAuth Bearer required)`);
       } else {
         console.log(`[gemini-pilot-hub] HTTP MCP ready: http://${bindHost}:${bindPort}${this.maskPath(cfg.secretPath)} (SecretPath)`);

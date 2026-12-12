@@ -26,7 +26,7 @@ class QuotaAllocator {
     let remaining = this.total;
     ordered.forEach(({ entry, size }, index) => {
       const slots = ordered.length - index;
-      const fair = Math.max(this.minQuota, Math.floor(remaining / slots));
+      const fair = Math.floor(remaining / slots);
       const quota = Math.min(size, fair);
       this.quotas.set(entry, Math.max(0, quota));
       remaining -= quota;
@@ -143,7 +143,7 @@ class BatchPatchPlanner {
     // 在写入前持久化全部备份索引，中途断电仍可手动恢复。
     const checkpoint = !dryRun && checkpointStore ? checkpointStore.create({
       reason: "batch_edit",
-      files: staged.map(({ state, backup }) => ({ ...state, backupPath: backup }))
+      files: staged.map(({ state, backup, output }) => ({ ...state, backupPath: backup, sha256After: crypto.createHash("sha256").update(output).digest("hex") }))
     }) : null;
     const written = [];
     const summaries = [];
@@ -155,8 +155,8 @@ class BatchPatchPlanner {
           if (!fs.readFileSync(state.filePath).equals(state.original)) {
             throw new Error("写入前 SHA-256 冲突，文件已被其他操作修改");
           }
-          written.push({ filePath: state.filePath, original: state.original, originalMode: state.originalMode, backup });
           atomicWriteFilePreserveMode(state.filePath, output, state.originalMode);
+          written.push({ filePath: state.filePath, original: state.original, originalMode: state.originalMode, output });
         }
         summaries.push({
           filePath: state.filePath,
@@ -178,6 +178,8 @@ class BatchPatchPlanner {
         try {
           // 用户关闭回滚时禁止虚报已恢复。
           if (!rollbackOnFail) { continue; }
+          // 文件写入后又被外部操作更新时保留其最新内容。
+          if (!fs.readFileSync(item.filePath).equals(item.output)) { throw new Error("自动回滚冲突"); }
           atomicWriteFilePreserveMode(item.filePath, item.original, item.originalMode);
           restored++;
         } catch (rbErr) {
@@ -230,7 +232,7 @@ class SearchAggregator {
     if (item.kind === "grep") {
       if (!item.query) throw new Error("grep 查询必须提供 query。");
       const options = {
-        rootDir,
+        resolveAllowedPath, rootDir,
         query: item.query,
         isRegex: Boolean(item.isRegex),
         caseSensitive: Boolean(item.caseSensitive),
@@ -242,7 +244,7 @@ class SearchAggregator {
       return (rgPath && !options.contextLines ? ripgrepScan({ rgPath, ...options }) : null) || scanTextMatches(options);
     }
     if (item.kind === "find") {
-      return locatePaths({ rootDir, pattern: item.pattern || "*", maxResults: item.maxResults || 60 });
+      return locatePaths({ resolveAllowedPath, rootDir, pattern: item.pattern || "*", maxResults: item.maxResults || 60 });
     }
     if (item.kind === "git") {
       const mode = item.mode || "status";
@@ -259,7 +261,7 @@ class SearchAggregator {
 }
 
 class SnapshotBuilder {
-  static async build(projectDir, { memoryPath, sidecarPath, maxChars }) {
+  static async build(projectDir, { memoryPath, sidecarPath, maxChars, resolveAllowedPath = value => value }) {
     if (!fs.existsSync(projectDir)) throw new Error(`项目目录不存在：${projectDir}`);
     const projectName = path.basename(projectDir);
     const topLevel = fs.readdirSync(projectDir, { withFileTypes: true }).slice(0, 50)
@@ -283,7 +285,7 @@ class SnapshotBuilder {
     const manifest = path.join(projectDir, "package.json");
     if (fs.existsSync(manifest)) {
       try {
-        const parsed = JSON.parse(fs.readFileSync(manifest, "utf8").replace(/^\uFEFF/, ""));
+        const parsed = JSON.parse(fs.readFileSync(resolveAllowedPath(manifest), "utf8").replace(/^\uFEFF/, ""));
         pkg = { name: parsed.name, version: parsed.version, type: parsed.type, scripts: parsed.scripts || {} };
       } catch {}
     }
@@ -291,7 +293,7 @@ class SnapshotBuilder {
     const excerpt = (name, lines = 50) => {
       const target = path.join(projectDir, name);
       if (!fs.existsSync(target)) return null;
-      try { return fs.readFileSync(target, "utf8").split(/\r?\n/).slice(0, lines).join("\n").slice(0, 2500); } catch { return null; }
+      try { return fs.readFileSync(resolveAllowedPath(target), "utf8").split(/\r?\n/).slice(0, lines).join("\n").slice(0, 2500); } catch { return null; }
     };
     const docs = {};
     for (const name of ["AGENTS.md", "README.md", "CLAUDE.md"]) {
@@ -341,11 +343,11 @@ export function readManyFiles(items, resolveAllowedPath, { maxTotalChars = 16000
     let truncated = false;
     if (entry.body.length > quota) {
       truncated = true;
-      const limit = Math.max(80, quota);
+      const limit = quota > 40 ? quota - 40 : quota;
       let cut = entry.body.slice(0, limit);
       const breakAt = cut.lastIndexOf("\n");
       if (breakAt > Math.floor(limit * 0.75)) cut = cut.slice(0, breakAt);
-      content = `${cut}\n... [公平配额截断：保留 ${cut.length}/${entry.body.length} 字符]`;
+      content = quota > 40 ? `${cut}\n... [公平配额截断]` : cut;
     }
     used += content.length;
     return { ok: true, filePath: entry.filePath, startLine: entry.startLine, endLine: entry.endLine, totalLines: entry.totalLines, truncated, content };
@@ -378,10 +380,10 @@ export function outlineManyFiles(filePaths, resolveAllowedPath, { maxItemsPerFil
     let truncated = Boolean(entry.res.truncated);
     if (outline.length > quota) {
       truncated = true;
-      let cut = outline.slice(0, quota);
+      let cut = outline.slice(0, quota > 20 ? quota - 20 : quota);
       const breakAt = cut.lastIndexOf("\n");
       if (breakAt > Math.floor(quota * 0.7)) cut = cut.slice(0, breakAt);
-      outline = `${cut}\n... [大纲配额截断]`;
+      outline = quota > 20 ? `${cut}\n... [大纲配额截断]` : cut;
     }
     if (truncated) truncatedCount++;
     used += outline.length;

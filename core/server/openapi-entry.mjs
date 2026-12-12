@@ -9,9 +9,10 @@ export function resolveClientPolicy(pathname, mode, cfg) {
     const primary = mode === "oauth2" ? "/mcp" : String(cfg.secretPath || "").replace(/\/$/, "");
     // 兼容历史 OAuth 面板地址。
     if (mode === "oauth2" && pathname === "/quota-panel") { pathname = "/mcp/quota"; }
-    const [base, ...tail] = pathname.slice(1).split("/");
-    const route = "/" + base;
-    const suffix = tail.length ? "/" + tail.join("/") : "";
+    // 主路径沿用旧配置，允许已有的多层地址挂载工具及额度面板。
+    const primaryMatch = primary && (pathname === primary || pathname.startsWith(primary + "/"));
+    const route = primaryMatch ? primary : "/" + pathname.slice(1).split("/")[0];
+    const suffix = pathname.slice(route.length);
     const rest = suffix.match(/^\/rest\/([a-z][a-z0-9_]{0,80})$/);
     const schema = suffix === "/openapi.json";
     const quota = suffix === "/quota";
@@ -25,7 +26,7 @@ export function resolveClientPolicy(pathname, mode, cfg) {
         const token = policy?.bearerToken;
         if (!unique || typeof token !== "string" || token.trim().length < 16) { return null; }
     }
-    if (!base || (suffix && !rest && !schema && !quota)) { return null; }
+    if (route.length <= 1 || (suffix && !rest && !schema && !quota)) { return null; }
     if (quota && (cfg.quotaPanelEnabled === false || (policy && policy.quotaPanelEnabled !== true))) { return null; }
     const open = cfg.openapiEnabled === true && policy?.openapiEnabled !== false;
     if (!open && (schema || rest)) { return null; }

@@ -64,10 +64,11 @@ export function buildToolServer(ctx, requestContext = {}) {
           const result = await origHandler(...hArgs);
           const ms = Date.now() - t0;
           const snapshot = loadGuard.finish(guardToken, result);
-          recordAudit("load_guard_metric", { tool: toolName, inputChars: guardToken.event?.inputChars || 0, outputChars: guardToken.event?.outputChars || 0, writeBytes: guardToken.event?.writeBytes || 0, latencyMs: guardToken.event?.latencyMs || ms, level: snapshot.level, calls: snapshot.calls, inputTotalChars: snapshot.inputChars, responseChars: snapshot.responseChars, durationMs: snapshot.durationMs });
+          // 禁用明细遥测时仍保留门阀与业务审计。
+          if (config.metricsEnabled !== false) { recordAudit("load_guard_metric", { tool: toolName, inputChars: guardToken.event?.inputChars || 0, outputChars: guardToken.event?.outputChars || 0, writeBytes: guardToken.event?.writeBytes || 0, latencyMs: guardToken.event?.latencyMs || ms, level: snapshot.level, calls: snapshot.calls, inputTotalChars: snapshot.inputChars, responseChars: snapshot.responseChars, durationMs: snapshot.durationMs }); }
           if (result?.isError) {
-            const snippet = (result.content?.[0]?.text || "").replace(/\s+/g, " ").slice(0, 300);
-            pilotLogger.logEvent("ERROR", "tool", `${toolName} failed (${ms}ms): ${snippet}`);
+            // 原始错误消息可能包含凭据，运行日志只记录工具名和耗时。
+            pilotLogger.logEvent("ERROR", "tool", `${toolName} failed (${ms}ms)`);
           } else if (ms >= 5000) {
             pilotLogger.logEvent("WARN", "tool", `${toolName} slow (${ms}ms)`);
           }
@@ -80,8 +81,9 @@ export function buildToolServer(ctx, requestContext = {}) {
         } catch (err) {
           const ms = Date.now() - t0;
           const snapshot = loadGuard.finish(guardToken, { content: [{ type: "text", text: String(err?.message || err) }] });
-          recordAudit("load_guard_metric", { tool: toolName, inputChars: guardToken.event?.inputChars || 0, outputChars: guardToken.event?.outputChars || 0, writeBytes: guardToken.event?.writeBytes || 0, latencyMs: guardToken.event?.latencyMs || ms, level: snapshot.level, calls: snapshot.calls, inputTotalChars: snapshot.inputChars, responseChars: snapshot.responseChars, durationMs: snapshot.durationMs, error: true });
-          pilotLogger.logEvent("ERROR", "tool", `${toolName} threw (${ms}ms): ${err?.message || err}`);
+          // 禁用明细遥测时仍保留门阀与业务审计。
+          if (config.metricsEnabled !== false) { recordAudit("load_guard_metric", { tool: toolName, inputChars: guardToken.event?.inputChars || 0, outputChars: guardToken.event?.outputChars || 0, writeBytes: guardToken.event?.writeBytes || 0, latencyMs: guardToken.event?.latencyMs || ms, level: snapshot.level, calls: snapshot.calls, inputTotalChars: snapshot.inputChars, responseChars: snapshot.responseChars, durationMs: snapshot.durationMs, error: true }); }
+          pilotLogger.logEvent("ERROR", "tool", `${toolName} threw (${ms}ms)`);
           throw err;
         }
       };

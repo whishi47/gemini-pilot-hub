@@ -1,5 +1,6 @@
 // Gemini Pilot Hub - 模块化 MCP 运行时。
 // SPDX-License-Identifier: AGPL-3.0-only
+import { writeUtf8File } from "../runtime/fs-ops.mjs";
 import { getAppContext } from "../server/app-context.mjs";
 import { defineTool, replyError, replyJson, replyText } from "./toolkit.mjs";
 
@@ -63,11 +64,12 @@ export function registerFsTools(server) {
         filePath: z.string().describe("文件路径"),
         content: z.string().describe("文本内容"),
         append: z.boolean().optional().default(false),
-        idempotencyKey: z.string().optional().describe("幂等键")
+        expectedSha256: z.string().regex(/^[a-f\d]{64}$/i).optional().describe("写入前的文件摘要"),
+        idempotencyKey: z.string().max(128).optional().describe("幂等键")
       },
-    run: async ({ filePath, content, append, idempotencyKey }) => {
+    run: async ({ filePath, content, append, idempotencyKey, expectedSha256 }) => {
         const resolved = resolveAllowedPath(filePath);
-        recordAudit("write_file", { resolved, len: content.length, append, ...(idempotencyKey ? { idempotencyKey } : {}) });
+        recordAudit("write_file", { resolved, len: content.length, append, hasIdempotencyKey: Boolean(idempotencyKey) });
         const op = append ? "write_file:append" : "write_file:overwrite";
         const dupCheck = (append || idempotencyKey)
           ? fileReceipts.checkDuplicate({ op, filePath: resolved, payload: content, idempotencyKey })
@@ -82,16 +84,9 @@ export function registerFsTools(server) {
                 note: "Skipped duplicate write retry because file still matches prior receipt."
               });
         }
-        const bytesBefore = fs.existsSync(resolved) ? fs.statSync(resolved).size : 0;
-        const sha256Before = fileReceipts.computeFileSha256(resolved);
-        fs.mkdirSync(path.dirname(resolved), { recursive: true });
-        if (append) {
-          fs.appendFileSync(resolved, content, "utf8");
-        } else {
-          fs.writeFileSync(resolved, content, "utf8");
-        }
-        const bytesAfter = fs.statSync(resolved).size;
-        const sha256After = fileReceipts.computeFileSha256(resolved);
+        const { bytesBefore, bytesAfter, sha256Before, sha256After } = writeUtf8File({
+          filePath: resolved, content, append, expectedSha256
+        });
         const receipt = fileReceipts.record({
           op,
           filePath: resolved,
@@ -126,7 +121,7 @@ export function registerFsTools(server) {
         expectedSha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional().describe("编辑前文件的 SHA-256，文件已被其他进程修改时拒绝写入"),
         verify: z.boolean().optional().default(false).describe("写入后重新读取并校验摘要"),
         rollbackOnFail: z.boolean().optional().default(false).describe("写入后校验失败时恢复原文件"),
-        idempotencyKey: z.string().optional().describe("幂等键")
+        idempotencyKey: z.string().max(128).optional().describe("幂等键")
       },
     run: async ({ filePath, target, replacement, replaceAll, dryRun, fuzzyMatch, expectedSha256, verify, rollbackOnFail, idempotencyKey }) => {
         const resolved = resolveAllowedPath(filePath);
@@ -154,7 +149,7 @@ export function registerFsTools(server) {
             payloadHash: dupCheck.payloadHash
           });
           res.receiptId = receipt.id;
-          res.sha256After = sha256After?.slice(0, 16);
+          res.sha256After = sha256After;
         }
         return {
           content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
@@ -176,7 +171,7 @@ export function registerFsTools(server) {
     run: async ({ rootDir, pattern, maxResults, excludeDirs }) => {
         const resolved = resolveAllowedPath(rootDir);
         recordAudit("find_files", { resolved, pattern, maxResults });
-        const res = locatePaths({ rootDir: resolved, pattern, maxResults, excludeDirs });
+        const res = locatePaths({ resolveAllowedPath, rootDir: resolved, pattern, maxResults, excludeDirs });
         return replyJson(res);
       }
   });
@@ -202,10 +197,10 @@ export function registerFsTools(server) {
         const rgPath = (!contextLines || contextLines === 0) ? locateRipgrepBinary(config.rgPath || "") : null;
         let res = null;
         if (rgPath) {
-          res = ripgrepScan({ rgPath, rootDir: resolved, query, isRegex, caseSensitive, fileGlob, maxResults, excludeDirs, filesOnly });
+          res = ripgrepScan({ resolveAllowedPath, rgPath, rootDir: resolved, query, isRegex, caseSensitive, fileGlob, maxResults, excludeDirs, filesOnly });
         }
         if (!res) {
-          res = scanTextMatches({ rootDir: resolved, query, isRegex, caseSensitive, fileGlob, maxResults, excludeDirs, contextLines, filesOnly });
+          res = scanTextMatches({ resolveAllowedPath, rootDir: resolved, query, isRegex, caseSensitive, fileGlob, maxResults, excludeDirs, contextLines, filesOnly });
         }
         return replyJson(res);
       }

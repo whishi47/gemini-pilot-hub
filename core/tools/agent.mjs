@@ -583,17 +583,7 @@ export function registerAgentTools(server) {
       },
     run: async ({ action, query, entry, maxChars, tailLines, scope }) => {
         recordAudit("local_memory", { action, query: query?.slice(0, 80), entryLen: entry?.length || 0, maxChars, tailLines });
-        const homeDir = process.env.USERPROFILE || process.env.HOME || "";
-        const defaultMemDir = path.join(homeDir, ".gemini", "config", "plugins", "agy-memory", "memory");
-        const clientId = ctx.mcpCallContext.getStore()?.clientId;
-        // 独立客户端默认只访问自己的记录，显式交接时仅共享专用文件。
-        let memoryPath = config.memoryFilePath || path.join(defaultMemDir, "MEMORY.md");
-        if (scope === "handoff") {
-          memoryPath = path.join(ctx.DATA_DIR, "handoff", "MEMORY.md");
-        } else if (clientId) {
-          memoryPath = path.join(ctx.DATA_DIR, "client-data", clientId, "MEMORY.md");
-        }
-        const sidecarPath = path.join(path.dirname(memoryPath), "MEMORY.gemini.md");
+        const { memoryPath, sidecarPath } = ctx.memoryPaths(scope);
         const res = accessSharedMemory({ action, query, entry, memoryPath, sidecarPath, maxMainLines: 100, maxChars, tailLines });
         return replyJson(res);
       }

@@ -133,6 +133,22 @@ export function atomicWriteFilePreserveMode(filePath, buffer, originalMode = nul
   }
 }
 
+/** 保护原始文本编码和权限，追加时保留文件现有字节，校验失败不触碰原件。 */
+export function writeUtf8File({ filePath, content, append, expectedSha256 }) {
+  const prior = fs.existsSync(filePath) ? fs.readFileSync(filePath) : null;
+  const sha256Before = prior ? sha256Of(prior) : null;
+  // 客户端声明了基线时，目标丢失也属于冲突。
+  if (expectedSha256 && expectedSha256.toLowerCase() !== sha256Before) {
+    throw new Error("写入前 SHA-256 冲突，请重新读取文件");
+  }
+  if (prior) { TextSnapshot.decode(prior); }
+  const payload = Buffer.from(content, "utf8");
+  TextSnapshot.decode(payload);
+  const output = append && prior ? Buffer.concat([prior, payload]) : payload;
+  atomicWriteFilePreserveMode(filePath, output, prior ? readMode(filePath) : null);
+  return { sha256Before, sha256After: sha256Of(output), bytesBefore: prior?.length || 0, bytesAfter: output.length };
+}
+
 class PatchPlanner {
   static countOccurrences(source, needle) {
     let total = 0;
@@ -466,6 +482,7 @@ export function createCheckpointStore({ directory } = {}) {
         filePath: item.filePath,
         backupPath: item.backupPath,
         sha256Before: item.sha256Before || null,
+        sha256After: item.sha256After || null,
         bytesBefore: item.bytesBefore ?? null,
         originalMode: item.originalMode ?? null
       }))
@@ -495,7 +512,7 @@ export function createCheckpointStore({ directory } = {}) {
       .slice(0, cap);
   };
 
-  const restoreCheckpoint = ({ checkpointId, resolveAllowedPath } = {}) => {
+  const restoreCheckpoint = ({ checkpointId, resolveAllowedPath, automatic = false } = {}) => {
     const target = checkpointPath(checkpointId);
     if (!fs.existsSync(target)) throw new Error(`检查点不存在：${checkpointId}`);
     let record;
@@ -512,6 +529,10 @@ export function createCheckpointStore({ directory } = {}) {
         throw new Error("检查点目标或 SHA-256 不匹配");
       }
       const prior = fs.existsSync(targetPath) ? fs.readFileSync(targetPath) : null;
+      // 异步校验期间可能发生人工修改，自动回滚不得覆盖新版本。
+      if (automatic && (!prior || sha256Of(prior) !== item.sha256After)) {
+        throw new Error("自动回滚冲突，文件已发生变化，请检查后手动恢复检查点");
+      }
       return { targetPath, verified, originalMode: verified.originalMode ?? readMode(targetPath), prior, mode: readMode(targetPath) };
     });
     const restored = [];

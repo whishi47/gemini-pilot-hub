@@ -129,6 +129,19 @@ function recordAudit(tool, detail, meta = {}) {
   return auditLogger.log(tool, detail, { ...contextMeta, ...meta });
 }
 
+/** 记忆工具和项目快照共用客户端边界，仅显式交接时访问共享区。 */
+function memoryPaths(scope) {
+  const clientId = mcpCallContext.getStore()?.clientId;
+  let memoryPath = config.memoryFilePath || path.join(USER_HOME, ".gemini", "config", "plugins", "agy-memory", "memory", "MEMORY.md");
+  if (scope === "handoff") {
+    memoryPath = path.join(DATA_DIR, "handoff", "MEMORY.md");
+  } else if (clientId) {
+    // 私有路径只信任鉴权后绑定的客户端编号。
+    memoryPath = path.join(DATA_DIR, "client-data", clientId, "MEMORY.md");
+  }
+  return { memoryPath, sidecarPath: path.join(path.dirname(memoryPath), "MEMORY.gemini.md") };
+}
+
 function resolveAllowedPath(targetPath) {
   configManager.syncIfModified();
   return resolveGuardedPath(targetPath, {
@@ -308,6 +321,7 @@ export const appContext = {
   setupPatchBackupTarget,
   saveGeneratedImage,
   locatePaths,
+  memoryPaths,
   scanTextMatches,
   buildCodeSkeleton,
   locateRipgrepBinary,

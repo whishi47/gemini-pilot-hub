@@ -9,7 +9,7 @@ import {once} from "node:events";
 test("同端口真实 HTTP 请求隔离身份、权限、跨域、共享记忆与 REST", async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "pilot-http-"));
     process.env.GEMINI_PILOT_DATA_DIR = root;
-    const secretPath = "/mcp-" + randomUUID();
+    const secretPath = "/team/mcp-" + randomUUID();
     const alice = randomUUID();
     const bob = randomUUID();
     const alicePath = "/mcp-client-" + randomUUID();
@@ -68,6 +68,16 @@ test("同端口真实 HTTP 请求隔离身份、权限、跨域、共享记忆�
     assert.equal((await request(bobPath+"/rest/run_shell",bob,{})).status,404);
     assert.equal((await request(bobPath+"/rest/local_memory",bob,{action:"append",entry:"private memo"})).status,200);
     assert.equal((await request(bobPath+"/rest/local_memory",bob,{scope:"handoff",action:"append",entry:"shared memo"})).status,200);
+    const label = path.basename(root);
+    ctx.config.memoryFilePath = path.join(root, "main", "MEMORY.md");
+    fs.mkdirSync(path.dirname(ctx.config.memoryFilePath));
+    fs.writeFileSync(ctx.config.memoryFilePath, label + " primary-note");
+    const memo = await request(bobPath+"/rest/local_memory",bob,{action:"append",entry:label + " restricted-note"});
+    assert.equal(memo.status,200);
+    const snapshot = await request(bobPath+"/rest/project_bootstrap",bob,{projectDir:root});
+    const details = await snapshot.text();
+    assert.match(details,/restricted-note/);
+    assert.doesNotMatch(details,/primary-note/);
     ctx.config.clientPaths[alicePath].enabledToolGroups = ["memory"];
     const mem = await request(alicePath+"/rest/local_memory",alice,{scope:"handoff"});
     const content = await mem.text();

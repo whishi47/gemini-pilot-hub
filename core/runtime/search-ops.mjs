@@ -168,6 +168,17 @@ class SkeletonParser {
   }
 }
 
+/** 搜索目录授权不等于子项授权，逐个复核命中路径并跳过被禁止的条目。 */
+function canSearchFile(full, resolveAllowedPath) {
+  try {
+    resolveAllowedPath?.(full);
+    return true;
+  } catch {
+    // 用户没有子路径权限时也不能把它计入结果数。
+    return false;
+  }
+}
+
 class RipgrepAdapter {
   static locate(configured) {
     if (configured && fs.existsSync(configured)) return configured;
@@ -181,9 +192,9 @@ class RipgrepAdapter {
     }
   }
 
-  scan({ rgPath, rootDir, query, isRegex = false, caseSensitive = false, fileGlob = "*", maxResults = 80, excludeDirs = [], filesOnly = false, maxScanMs = 15000 }) {
+  scan({ rgPath, rootDir, query, isRegex = false, caseSensitive = false, fileGlob = "*", maxResults = 80, excludeDirs = [], filesOnly = false, maxScanMs = 15000, resolveAllowedPath }) {
     if (!rgPath || !fs.existsSync(rootDir)) return null;
-    const args = ["--no-heading", "--color", "never", "--no-ignore", "--max-filesize", "2M", "--max-columns", "400", "--max-columns-preview"];
+    const args = ["--null", "--no-heading", "--color", "never", "--no-ignore", "--max-filesize", "2M", "--max-columns", "400", "--max-columns-preview"];
     if (!caseSensitive) args.push("-i");
     if (!isRegex) args.push("-F");
     args.push(filesOnly ? "-l" : "-n", ...(filesOnly ? [] : ["-m", String(Math.max(1, maxResults + 1))]));
@@ -193,15 +204,25 @@ class RipgrepAdapter {
     const result = spawnSync(rgPath, args, { cwd: rootDir, encoding: "utf8", windowsHide: true, timeout: maxScanMs, maxBuffer: 16 * 1024 * 1024 });
     if (result.error || (result.status !== 0 && result.status !== 1)) return null;
     const normalize = (value) => value.replace(/^\.[\\/]/, "").replace(/\\/g, "/");
-    const rows = (result.stdout || "").split(/\r?\n/).filter(Boolean);
+    // 用 NUL 划分文件名，避免其中的冒号或换行干扰权限判断。
+    const rows = filesOnly ? /([^\0]+)\0/g : /([^\0]+)\0(\d+):([^\n]*)\n?/g;
     const matches = [];
-    for (const row of rows) {
-      if (matches.length >= maxResults) break;
-      if (filesOnly) { matches.push(normalize(row)); continue; }
-      const parsed = row.match(/^(.*?):(\d+):(.*)$/);
-      if (parsed) matches.push(`${normalize(parsed[1])}:${parsed[2]}: ${parsed[3].trim().slice(0, 220)}`);
+    const allowed = new Map();
+    let truncated = false;
+    for (const parsed of (result.stdout || "").matchAll(rows)) {
+      const file = parsed[1];
+      if (!allowed.has(file)) {
+        // 同一文件多次命中只需解析一次路径。
+        allowed.set(file, canSearchFile(path.resolve(rootDir, file), resolveAllowedPath));
+      }
+      if (!allowed.get(file)) { continue; }
+      // 只对可见的第 N+1 条命中标记截断。
+      if (matches.length >= maxResults) {
+        truncated = true;
+        break;
+      }
+      matches.push(filesOnly ? normalize(file) : `${normalize(file)}:${parsed[2]}: ${parsed[3].trim().slice(0, 220)}`);
     }
-    const truncated = rows.length > matches.length;
     return { rootDir, query, matchCount: matches.length, engine: "ripgrep", truncated, ...(truncated ? { limitReason: "maxResults" } : {}), matches };
   }
 }
@@ -209,7 +230,7 @@ class RipgrepAdapter {
 let rgCache;
 const rgAdapter = new RipgrepAdapter();
 
-export function locatePaths({ rootDir, pattern = "*", maxResults = 100, excludeDirs = [], maxDirsScanned = 15000, maxScanMs = 15000 }) {
+export function locatePaths({ rootDir, pattern = "*", maxResults = 100, excludeDirs = [], maxDirsScanned = 15000, maxScanMs = 15000, resolveAllowedPath }) {
   if (!fs.existsSync(rootDir)) throw new Error(`目录不存在：${rootDir}`);
   const matcher = new GlobMatcher(pattern);
   const files = [];
@@ -218,7 +239,7 @@ export function locatePaths({ rootDir, pattern = "*", maxResults = 100, excludeD
     limit: maxResults + 1,
     file(full, name) {
       const relative = path.relative(rootDir, full).replace(/\\/g, "/");
-      if (matcher.matches(name, relative)) files.push(relative);
+      if (matcher.matches(name, relative) && canSearchFile(full, resolveAllowedPath)) { files.push(relative); }
     }
   };
   const walker = new DirectoryWalker({ rootDir, excludes: excludeDirs, maxDirs: maxDirsScanned, maxMs: maxScanMs });
@@ -237,7 +258,7 @@ export function locatePaths({ rootDir, pattern = "*", maxResults = 100, excludeD
   };
 }
 
-export function scanTextMatches({ rootDir, query, isRegex = false, caseSensitive = false, fileGlob = "*", maxResults = 80, excludeDirs = [], contextLines = 0, filesOnly = false, maxFilesScanned = 8000, maxScanMs = 15000 }) {
+export function scanTextMatches({ rootDir, query, isRegex = false, caseSensitive = false, fileGlob = "*", maxResults = 80, excludeDirs = [], contextLines = 0, filesOnly = false, maxFilesScanned = 8000, maxScanMs = 15000, resolveAllowedPath }) {
   if (!fs.existsSync(rootDir)) throw new Error(`目录不存在：${rootDir}`);
   if (typeof query !== "string" || !query) throw new Error("query 必须是非空字符串。");
   const scanner = new TextScanner({ query, isRegex, caseSensitive, contextLines, maxResults: maxResults + 1, maxFiles: maxFilesScanned });
@@ -247,6 +268,8 @@ export function scanTextMatches({ rootDir, query, isRegex = false, caseSensitive
     limit: maxResults + 1,
     file(full, name) {
       if (!matcher.matches(name, path.relative(rootDir, full).replace(/\\/g, "/"))) return;
+      // 未通过路径策略的文件不交给文本扫描器。
+      if (!canSearchFile(full, resolveAllowedPath)) { return; }
       scanner.file(full, path.relative(rootDir, full).replace(/\\/g, "/"));
     }
   };

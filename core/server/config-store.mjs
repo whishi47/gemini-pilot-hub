@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { normalizePressureLimits } from "../rate-guard.mjs";
 
-export const REPO_SLUG = "mattan/gemini-pilot-hub";
+export const REPO_SLUG = "whishi47/gemini-pilot-hub";
 
 export function buildDefaultConfig({ userHome, localAppData, isWin }) {
   const baseDir = userHome || process.cwd();
@@ -159,18 +159,21 @@ export class ConfigManager {
   patchAndSave(patch = {}) {
     const disk = this.readFreshOrCurrent();
     const updated = { ...disk, ...patch };
-    Object.assign(this.data, updated);
-    this.data.loadGuard = normalizePressureLimits(this.data.loadGuard);
 
     // 每次写入使用唯一临时文件，避免并发写入互相覆盖固定的 .tmp 文件。
     const stagingPath = `${this.configPath}.${process.pid}.${Date.now()}-${crypto.randomBytes(4).toString("hex")}.tmp`;
-    fs.writeFileSync(stagingPath, JSON.stringify(updated, null, 2), "utf8");
     try {
+      fs.writeFileSync(stagingPath, JSON.stringify(updated, null, 2), { flag: "wx", mode: 0o600 });
       fs.renameSync(stagingPath, this.configPath);
     } catch (error) {
       try { fs.unlinkSync(stagingPath); } catch {}
       throw new Error(`配置原子替换失败：${error?.message || error}`);
     }
+    // 仅在落盘成功后同步内存，防止替换失败后部分策略提前生效。
+    const defaults = buildDefaultConfig({ userHome: this.userHome, localAppData: this.localAppData, isWin: this.isWin });
+    for (const key of Object.keys(this.data)) { delete this.data[key]; }
+    Object.assign(this.data, defaults, updated);
+    this.data.loadGuard = normalizePressureLimits(this.data.loadGuard);
     this.snapshotMtime();
     return this.data;
   }

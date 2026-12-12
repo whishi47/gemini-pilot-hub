@@ -51,6 +51,20 @@ test("流水线逐步校验，按一次调用累计写入，工具组即时生�
     assert.match((await call("read_fle", {})).content[0].text, /read_file/);
 });
 
+test("检索不能通过父目录读取受保护的配置，批量失败须中止流水线", async () => {
+    const marker = "PILOT_PROTECTED_TEST";
+    fs.writeFileSync(path.join(root, "config.json.orig"),marker);
+    for (const contextLines of [0,1]) {
+        const result = await call("grep_search",{rootDir:root,query:marker,contextLines});
+        assert.equal(body(result).matches.length,0);
+    }
+    const result = await call("run_pipeline",{steps:[
+        {tool:"batch_read",arguments:{items:[{filePath:path.join(root,"missing-file")}]}},
+        {tool:"load_guard_status"}
+    ]});
+    assert.equal(body(result).invokedSteps,1);
+    assert.ok(result.isError);
+});
 test("拒绝递归、歧义别名和未解析引用，裁剪后仍返回 JSON", async () => {
     const read = { tool: "load_guard_status" };
     for (const steps of [
