@@ -5,6 +5,7 @@ import http from "node:http";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { collectQuotaPanelData, renderQuotaPanelHtml } from "../runtime/quota-panel.mjs";
+import { terminals } from "../tools/terminal.mjs";
 import { buildToolServer } from "../tools/index.mjs";
 import { getAppContext } from "./app-context.mjs";
 
@@ -315,7 +316,8 @@ class PilotHttpGateway {
     this.sendJson(res, 500, { error: "Internal server error" });
   }
 
-  cleanupBridges() {
+  async cleanupBridges() {
+    await terminals.closeAll();
     try { this.ctx.detachDesktopBridge?.(); } catch {}
     try { this.ctx.detachBrowserBridge?.(); } catch {}
   }
@@ -336,8 +338,7 @@ class PilotHttpGateway {
       try { this.ctx.recordAudit("uncaught_exception", err?.message || String(err)); } catch {}
       if (this.exiting) return;
       this.exiting = true;
-      this.cleanupBridges();
-      process.exit(1);
+      void this.cleanupBridges().finally(() => process.exit(1));
     });
 
     process.on("unhandledRejection", (reason) => {
@@ -349,8 +350,7 @@ class PilotHttpGateway {
 
     for (const signal of ["SIGINT", "SIGTERM"]) {
       process.on(signal, () => {
-        this.cleanupBridges();
-        process.exit(0);
+        void this.cleanupBridges().finally(() => process.exit(0));
       });
     }
   }
@@ -360,6 +360,8 @@ class PilotHttpGateway {
     if (this.ctx.IS_STDIO_MODE) {
       const server = buildToolServer(this.ctx, { principal: "stdio" });
       const transport = new StdioServerTransport();
+      // stdio 宿主关闭输入流时一并回收持久进程。
+      process.stdin.once("end", () => void this.cleanupBridges());
       server.connect(transport).then(() => {
         console.error(`[gemini-pilot-hub] Stdio transport ready (v${this.ctx.APP_VERSION}, ${process.platform})`);
       }).catch((err) => {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { measureWriteBytes } from "../rate-guard.mjs";
+import { registerTerminalTools } from "./terminal.mjs";
 import { registerPipelineTools } from "./pipeline.mjs";
 import { isToolEnabledForGroups, suggestToolName } from "./tool-groups.mjs";
 import { registerDesktopTools } from "./desktop.mjs";
@@ -88,6 +89,7 @@ export function buildToolServer(ctx, requestContext = {}) {
   registerBrowserTools(server);
   registerAgentTools(server);
   registerExecTools(server);
+  registerTerminalTools(server);
   registerPipelineTools(server, {
     isToolAvailable: (name) => available(name) && !["run_pipeline", "load_guard_recover", "mcp_hub"].includes(name),
     invokeInternalTool: (name, args, extra) => server.server._requestHandlers.get("tools/call")(
