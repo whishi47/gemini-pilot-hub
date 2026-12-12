@@ -111,6 +111,7 @@ const loadGuard = startPressureGuard(() => config.loadGuard);
 const binaryLocator = new BinaryLocator(USER_HOME);
 const taskRegistry = new TaskRegistry({
   tasksDir: TASKS_DIR,
+  currentOwner: () => mcpCallContext.getStore()?.clientId,
   spillDir: SPILL_DIR,
   getMaxOutputChars: () => config.maxOutputChars || 32000
 });
@@ -383,7 +384,11 @@ export const appContext = {
   isKnownTaskId: (id) => taskRegistry.isValidId(id),
   storeTask: (task) => taskRegistry.persist(task),
   reapStaleTask: (task) => taskRegistry.markOrphanIfDead(task),
-  fetchTask: (id) => taskRegistry.get(id),
+  fetchTask: (id) => {
+    const task = taskRegistry.get(id);
+    // 历史任务仅可由原默认入口查看。
+    return (task?.clientId ?? null) === (mcpCallContext.getStore()?.clientId ?? null) ? task : null;
+  },
   isProcessLive: checkPidAlive,
   terminateProcessTree: killProcessHierarchy,
   resolveWindowsLaunch: wrapBatchInvocation,

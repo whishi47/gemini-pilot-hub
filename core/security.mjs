@@ -169,7 +169,7 @@ class PathPolicy {
     }
     if (this.dataDir) {
       // 防止通过普通文件工具改写恢复记录或跨客户端读取状态。
-      for (const name of ["file_checkpoints", "edit_backups", "client-data", "handoff"]) {
+      for (const name of ["file_checkpoints", "edit_backups", "client-data", "handoff", "tasks"]) {
         dirs.push(path.join(this.dataDir, name));
       }
       dirs.push(path.join(this.dataDir, "usage-profile"));

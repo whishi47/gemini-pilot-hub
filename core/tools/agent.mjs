@@ -329,7 +329,9 @@ export function registerAgentTools(server) {
           try {
             const stat = fs.statSync(full);
             const diskTask = JSON.parse(fs.readFileSync(full, "utf8"));
-            const liveTask = reapStaleTask(tasks.get(diskTask.id) || diskTask);
+            const liveTask = fetchTask(diskTask.id);
+            // 任务归属与单项查询保持一致。
+            if (!liveTask) { continue; }
             if (status !== "all" && liveTask.status !== status) continue;
             if (normPrefix) {
               const idLower = String(liveTask.id || "").toLowerCase();
@@ -573,16 +575,24 @@ export function registerAgentTools(server) {
     inputSchema:
       {
         action: z.enum(["read", "search", "append"]).default("read"),
+        scope: z.enum(["private", "handoff"]).default("private").describe("仅 handoff 提供跨客户端交接"),
         query: z.string().optional().describe("查询内容"),
         entry: z.string().optional().describe("记忆条目"),
         maxChars: z.number().int().min(1000).max(48000).optional().default(12000).describe("最大字符数"),
         tailLines: z.number().int().min(0).max(500).optional().default(0).describe("尾部行数")
       },
-    run: async ({ action, query, entry, maxChars, tailLines }) => {
+    run: async ({ action, query, entry, maxChars, tailLines, scope }) => {
         recordAudit("local_memory", { action, query: query?.slice(0, 80), entryLen: entry?.length || 0, maxChars, tailLines });
         const homeDir = process.env.USERPROFILE || process.env.HOME || "";
         const defaultMemDir = path.join(homeDir, ".gemini", "config", "plugins", "agy-memory", "memory");
-        const memoryPath = config.memoryFilePath || path.join(defaultMemDir, "MEMORY.md");
+        const clientId = ctx.mcpCallContext.getStore()?.clientId;
+        // 独立客户端默认只访问自己的记录，显式交接时仅共享专用文件。
+        let memoryPath = config.memoryFilePath || path.join(defaultMemDir, "MEMORY.md");
+        if (scope === "handoff") {
+          memoryPath = path.join(ctx.DATA_DIR, "handoff", "MEMORY.md");
+        } else if (clientId) {
+          memoryPath = path.join(ctx.DATA_DIR, "client-data", clientId, "MEMORY.md");
+        }
         const sidecarPath = path.join(path.dirname(memoryPath), "MEMORY.gemini.md");
         const res = accessSharedMemory({ action, query, entry, memoryPath, sidecarPath, maxMainLines: 100, maxChars, tailLines });
         return replyJson(res);

@@ -5,6 +5,7 @@ import http from "node:http";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { collectQuotaPanelData, renderQuotaPanelHtml } from "../runtime/quota-panel.mjs";
+import { buildOpenApiSpec, handleRestToolCall, resolveClientPolicy } from "./openapi-entry.mjs";
 import { terminals } from "../tools/terminal.mjs";
 import { buildToolServer } from "../tools/index.mjs";
 import { getAppContext } from "./app-context.mjs";
@@ -66,7 +67,8 @@ class AuthThrottleGuard {
   }
 }
 
-class PilotHttpGateway {
+/** 统一处理默认入口、独立客户端和可选 REST 适配层。 */
+export class PilotHttpGateway {
   constructor(ctx) {
     this.ctx = ctx;
     this.throttle = new AuthThrottleGuard();
@@ -145,14 +147,6 @@ class PilotHttpGateway {
     return this.safeEqual(req.headers.authorization || "", `Bearer ${cfg.bearerToken}`);
   }
 
-  isQuotaPanelPath(pathname, mode) {
-    const cfg = this.ctx.getConfig();
-    if (cfg.quotaPanelEnabled === false) return false;
-    if (mode === "oauth2") return pathname === "/quota-panel";
-    const secretPath = String(cfg.secretPath || "").replace(/\/$/, "");
-    return Boolean(cfg.quotaPanelEnabled !== false && secretPath && pathname === `${secretPath}/quota`);
-  }
-
   createRequestId(req) {
     const supplied = String(req.headers["x-request-id"] || "").trim();
     if (/^[A-Za-z0-9._:-]{1,96}$/.test(supplied)) return supplied;
@@ -221,10 +215,55 @@ class PilotHttpGateway {
       }
     }
 
-    const principal = this.authenticateRequest(req, res, parsedUrl.pathname, mode, clientKey, cfg, requestId);
-    if (!principal) return;
-
-    if (this.isQuotaPanelPath(parsedUrl.pathname, mode)) {
+    const route = resolveClientPolicy(parsedUrl.pathname, mode, cfg);
+    if (!route) {
+      this.sendAuthDenied(res, this.throttle.recordFailure(clientKey));
+      return;
+    }
+    // 浏览器跨域仅对精确白名单开放；非浏览器 MCP 客户端通常没有 Origin。
+    const origin = req.headers.origin;
+    if (origin) {
+      const allowed = Array.isArray(cfg.allowedOrigins) && cfg.allowedOrigins.includes(origin);
+      if (!allowed || origin === "*" || origin === "null") {
+        this.sendAuthDenied(res, false);
+        return;
+      }
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, {"Access-Control-Allow-Headers": "Content-Type, Authorization, X-Request-Id, MCP-Protocol-Version",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS"});
+        res.end();
+        return;
+      }
+    }
+    let principal;
+    if (route.policy) {
+      // 客户端独立凭据不允许复用默认入口的认证。
+      if (!this.safeEqual(req.headers.authorization, "Bearer " + route.policy.bearerToken)) {
+        this.sendAuthDenied(res, this.throttle.recordFailure(clientKey));
+        return;
+      }
+      principal = "client:" + route.policy.clientId;
+    } else {
+      principal = this.authenticateRequest(req, res, route.base, mode, clientKey, cfg, requestId);
+      if (!principal) { return; }
+    }
+    const context = {principal, requestId, policy: route.policy};
+    if (route.schema) {
+      if (req.method !== "GET") { this.sendJson(res, 405, {error: "GET required"}); return; }
+      const server = buildToolServer(this.ctx, context);
+      try {
+        const {tools} = await server.pilot.list();
+        const bearer = Boolean(route.policy || cfg.requireBearerHeader || mode === "oauth2");
+        res.setHeader("Cache-Control", "no-store");
+        this.sendJson(res, 200, buildOpenApiSpec(tools, this.ctx.APP_VERSION, bearer));
+      } finally {
+        await server.close();
+      }
+      return;
+    }
+    if (route.quota) {
       if (req.method !== "GET") {
         this.sendJson(res, 405, { error: "Method Not Allowed (quota panel is read-only)" }, { Allow: "GET" });
         return;
@@ -263,7 +302,19 @@ class PilotHttpGateway {
       return;
     }
 
-    await this.dispatchMcpPost(req, res, parsedBody.data, principal, requestId);
+    if (route.tool) {
+      const server = buildToolServer(this.ctx, context);
+      const controller = new AbortController();
+      res.once("close", () => controller.abort());
+      try {
+        const outcome = await handleRestToolCall(server, route.tool, parsedBody.data, controller.signal);
+        this.sendJson(res, outcome.status, outcome.result);
+      } finally {
+        await server.close();
+      }
+      return;
+    }
+    await this.dispatchMcpPost(req, res, parsedBody.data, context);
   }
 
   authenticateRequest(req, res, pathname, mode, clientKey, cfg, requestId = "") {
@@ -279,7 +330,7 @@ class PilotHttpGateway {
         this.ctx.oauth2.sendWwwAuthenticate401(req, res, hint);
         return null;
       }
-      return `oauth:${tokenResult.client_name || tokenResult.client_id}`;
+      return `oauth:${tokenResult.client_id}`;
     }
 
     if (this.verifyLegacyAuth(req, pathname, cfg)) {
@@ -288,13 +339,14 @@ class PilotHttpGateway {
 
     const throttled = this.throttle.recordFailure(clientKey);
     const code = throttled ? 429 : 403;
-    this.ctx.pilotLogger.logJson("WARN", "http", { event: "auth_rejected", requestId, code, method: req.method, path: pathname, clientKey }, { toErrorFile: true });
+    this.ctx.pilotLogger.logJson("WARN", "http", { event: "auth_rejected", requestId, code, method: req.method, clientKey }, { toErrorFile: true });
     this.sendAuthDenied(res, throttled);
     return null;
   }
 
-  async dispatchMcpPost(req, res, body, principal, requestId = "") {
-    const mcpServer = buildToolServer(this.ctx, { principal, requestId });
+  async dispatchMcpPost(req, res, body, context) {
+    const {principal, requestId} = context;
+    const mcpServer = buildToolServer(this.ctx, context);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {
       transport.close().catch(() => {});

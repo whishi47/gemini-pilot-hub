@@ -1,6 +1,7 @@
 // Gemini Pilot Hub - 模块化 MCP 运行时。
 // SPDX-License-Identifier: AGPL-3.0-only
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { acquireResourceLock } from "../server/openapi-entry.mjs";
 import { measureWriteBytes } from "../rate-guard.mjs";
 import { registerSystemTools } from "./system.mjs";
 import { registerTerminalTools } from "./terminal.mjs";
@@ -52,7 +53,7 @@ export function buildToolServer(ctx, requestContext = {}) {
         if (guardToken.blocked) {
           const snapshot = guardToken.snapshot;
           recordAudit("load_guard_block", { tool: toolName, calls: snapshot.calls, inputChars: snapshot.inputChars, responseChars: snapshot.responseChars, writeBytes: snapshot.writeBytes, durationMs: snapshot.durationMs, reasons: snapshot.hardReasons });
-          return { isError: true, content: [{ type: "text", text: renderGateNotice(snapshot, "hard", { blocked: true, toolName }) }] };
+          return { isError: true, structuredContent: {status:429, code:"COMPACT_REQUIRED"}, content: [{ type: "text", text: renderGateNotice(snapshot, "hard", { blocked: true, toolName }) }] };
         }
         try {
           const result = await origHandler(...hArgs);
@@ -180,8 +181,20 @@ export function buildToolServer(ctx, requestContext = {}) {
 
         const parent = mcpCallContext.getStore();
         const parentEvent = parent?.toolName === "run_pipeline" ? parent.event : null;
-        const callCtx = { toolName, detail: null, requestId, principal: requestPrincipal, parentEvent };
-        const rawRes = await mcpCallContext.run(callCtx, () => origCall(request, extra));
+        const callCtx = { toolName, detail: null, requestId, principal: requestPrincipal, parentEvent, clientId: requestContext.policy?.clientId };
+        const release = acquireResourceLock(toolName, requestPrincipal);
+        // 避免并发操作交叉控制同一个桌面或浏览器。
+        if (!release) {
+          auditLogger.log(toolName, {}, {ok:false, blockedBy:"resource", principal:requestPrincipal, requestId});
+          return {isError: true, structuredContent: {status:409, code:"RESOURCE_BUSY"},
+            content:[{type:"text", text:"设备正在使用，请稍后重试"}]};
+        }
+        let rawRes;
+        try {
+          rawRes = await mcpCallContext.run(callCtx, () => origCall(request, extra));
+        } finally {
+          release();
+        }
         const shieldOn = config.secretShield !== false;
         const { result, redactedCount } = sanitizeToolResponse(rawRes, { enabled: shieldOn });
         auditLogger.log(toolName, callCtx.detail ?? { argKeys: Object.keys(toolArgs).slice(0, 12) }, {

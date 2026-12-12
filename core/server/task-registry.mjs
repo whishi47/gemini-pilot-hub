@@ -29,8 +29,9 @@ export function sliceIncrementalTail(tailText, totalWritten, cursorOffset) {
 }
 
 export class TaskRegistry {
-  constructor({ tasksDir, spillDir, getMaxOutputChars, maxCached = 200 }) {
+  constructor({ tasksDir, spillDir, getMaxOutputChars, currentOwner = () => undefined, maxCached = 200 }) {
     this.tasksDir = tasksDir;
+    this.currentOwner = currentOwner;
     this.spillDir = spillDir;
     this.getMaxOutputChars = getMaxOutputChars;
     this.limit = maxCached;
@@ -163,6 +164,7 @@ export class TaskRegistry {
     const taskId = `${prefix}_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
     const record = {
       id: taskId,
+      clientId: this.currentOwner(),
       status: "running",
       pid: null,
       cwd,
