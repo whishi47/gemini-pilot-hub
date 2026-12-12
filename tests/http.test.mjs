@@ -60,12 +60,18 @@ test("同端口真实 HTTP 请求隔离身份、权限、跨域、共享记忆�
     assert.equal((await request(alicePath+"/rest/write_file",alice,write)).status,403);
     ctx.config.pauseWrites = true;
     assert.equal((await request(bobPath+"/rest/write_file",bob,write)).status,423);
+    const pipe = {steps:[{tool:"write_file",arguments:write}]};
+    assert.equal((await request(bobPath+"/rest/run_pipeline",bob,pipe)).status,423);
+    assert.equal((await request(bobPath+"/rest/load_guard_recover",bob,{action:"reset"})).status,423);
     assert.ok(!fs.existsSync(filePath));
     ctx.config.pauseWrites = false;
+    assert.equal((await request(alicePath+"/rest/run_pipeline",alice,pipe)).status,403);
+    assert.equal((await request(bobPath+"/rest/load_guard_recover",bob,{})).status,403);
     assert.equal((await request(bobPath+"/rest/write_file",bob,write)).status,200);
     assert.equal(fs.readFileSync(filePath,"utf8"),"ok");
     assert.equal((await request(secretPath+"/rest/read_file",null,{filePath})).status,200);
     assert.equal((await request(bobPath+"/rest/run_shell",bob,{})).status,404);
+    assert.equal((await request(bobPath+"/rest/run_pipeline",bob,{steps:[{tool:"run_shell"}]})).status,404);
     assert.equal((await request(bobPath+"/rest/local_memory",bob,{action:"append",entry:"private memo"})).status,200);
     assert.equal((await request(bobPath+"/rest/local_memory",bob,{scope:"handoff",action:"append",entry:"shared memo"})).status,200);
     const label = path.basename(root);
@@ -78,6 +84,11 @@ test("同端口真实 HTTP 请求隔离身份、权限、跨域、共享记忆�
     const details = await snapshot.text();
     assert.match(details,/restricted-note/);
     assert.doesNotMatch(details,/primary-note/);
+    // 热收紧后不能再通过快照间接读取早先保留的客户端记忆。
+    ctx.config.clientPaths[bobPath].enabledToolGroups = ["core"];
+    const limited = await request(bobPath+"/rest/project_bootstrap",bob,{projectDir:root});
+    assert.equal(limited.status,200);
+    assert.doesNotMatch(await limited.text(),/restricted-note/);
     ctx.config.clientPaths[alicePath].enabledToolGroups = ["memory"];
     const mem = await request(alicePath+"/rest/local_memory",alice,{scope:"handoff"});
     const content = await mem.text();

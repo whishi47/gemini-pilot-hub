@@ -92,7 +92,7 @@ export function buildToolServer(ctx, requestContext = {}) {
   };
   registerDesktopTools(server);
   registerGuardTools(server);
-  registerBatchTools(server);
+  registerBatchTools(server, () => available("local_memory"));
   registerGitTools(server);
   registerFsTools(server);
   registerBrowserTools(server);

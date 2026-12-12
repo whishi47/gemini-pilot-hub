@@ -11,7 +11,12 @@ const ENV_NAME = /^[A-Z][A-Z0-9_]{2,}$/;
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const SECURITY_PROFILE_RANK = Object.freeze({ readonly: 0, standard: 1, power: 2 });
 
+// 明确的凭据字段不依赖值的长度、熵或大小写，结构化和文件正文共用同一规则。
+const CREDENTIAL_FIELD = /^(?:password|passwd|token|secret|authorization|(?:api|private|secret)[_-]?key|(?:auth|bearer|refresh|access)[_-]?token|client[_-]?secret|secretPath|(?:vision|cli)?geminiApiKey|geminiCliApiKey)$/i;
 const MASK_RULES = [
+  // 行号前缀和片段截取会使正文无法整体解析为 JSON，逐字段匹配并保留原有引号。
+  ["json_credential", /("([\w-]+)"\s*:\s*")((?:[^"\\\r\n]|\\[^\r\n])*)("|$)/gim,
+    (full, prefix, key, value, end) => CREDENTIAL_FIELD.test(key) ? prefix + "[REDACTED:secret_value]" + end : full],
   ["pem_key", /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]{10,16384}?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, () => "[REDACTED:pem_key]"],
   ["anthropic_key", /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g, () => "[REDACTED:anthropic_key]"],
   ["openai_key", /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{24,}\b/g, () => "[REDACTED:openai_key]"],
@@ -51,6 +56,7 @@ function normalizePath(value) {
   return CASE_FOLD ? trimmed.toLowerCase() : trimmed;
 }
 
+/** 工具文本、结构化返回值和日志共用的敏感信息遮蔽器。 */
 class SecretMasker {
   static looksReal(value) {
     const text = String(value || "");
@@ -99,7 +105,7 @@ class SecretMasker {
     const output = Array.isArray(value) ? [] : {};
     for (const [key, child] of Object.entries(value)) {
       // 结构化凭据不依赖字符串长度、形态或字段顺序。
-      const credential = /^(?:password|passwd|token|secret|authorization|(?:api|private|secret)[_-]?key|(?:auth|bearer|refresh|access)[_-]?token|client[_-]?secret|secretPath)$/i.test(key);
+      const credential = CREDENTIAL_FIELD.test(key);
       const masked = credential && typeof child === "string"
         ? { value: "[REDACTED:secret_value]", redactedCount: 1, types: ["credential"] }
         : this.maskValue(child, true, depth + 1, visited);
@@ -110,6 +116,25 @@ class SecretMasker {
     return { value: output, redactedCount: count, types: [...types] };
   }
 
+  /** 解开工具的 JSON 文本封装，再遮蔽各文件正文，避免二次转义导致漏匹配。 */
+  maskBlock(text, enabled) {
+    // 仅对可能为 JSON 的块解包，保留普通文件和行号文本格式。
+    if (enabled && /^\s*[[{]/.test(text)) {
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        // 截断或混合输出仍要逐行遮蔽。
+        return this.maskText(text, enabled);
+      }
+      const hit = this.maskValue(parsed, true);
+      const masked = hit.redactedCount ? JSON.stringify(hit.value, null, text.includes("\n") ? 2 : 0) : text;
+      return { text: masked, redactedCount: hit.redactedCount, types: hit.types };
+    }
+    return this.maskText(text, enabled);
+  }
+
+  /** 同时保护 MCP 的文本与结构化内容，返回遮蔽后的结果及审计计数。 */
   sanitize(result, enabled = true) {
     if (!result || typeof result !== "object") return { result, redactedCount: 0, types: [] };
     const next = Array.isArray(result) ? [...result] : { ...result };
@@ -118,7 +143,7 @@ class SecretMasker {
     if (Array.isArray(next.content)) {
       next.content = next.content.map((block) => {
         if (block?.type !== "text" || typeof block.text !== "string") return block;
-        const hit = this.maskText(block.text, enabled);
+        const hit = this.maskBlock(block.text, enabled);
         count += hit.redactedCount;
         hit.types.forEach((type) => types.add(type));
         return { ...block, text: hit.text };
@@ -169,7 +194,7 @@ class PathPolicy {
     }
     if (this.dataDir) {
       // 防止通过普通文件工具改写恢复记录或跨客户端读取状态。
-      for (const name of ["file_checkpoints", "edit_backups", "client-data", "handoff", "tasks"]) {
+      for (const name of ["file_checkpoints", "context_checkpoints", "edit_backups", "client-data", "handoff", "tasks"]) {
         dirs.push(path.join(this.dataDir, name));
       }
       dirs.push(path.join(this.dataDir, "usage-profile"));
@@ -305,6 +330,8 @@ class PolicyGuard {
   }
 
   static #isMutation(tool, action, args) {
+    // 三种恢复动作都会创建本地文件，均须遵守只读与写入暂停策略。
+    if (tool === "load_guard_recover") { return true; }
     if (WRITE_TOOLS.has(tool) || SHELL_TOOLS.has(tool)) return true;
     if (tool === "fs_manage" && FS_ACTIONS.has(action)) return true;
     if (tool === "manage_process" && PROCESS_ACTIONS.has(action)) return true;
@@ -321,6 +348,8 @@ class PolicyGuard {
   }
 
   static #standardBlocked(tool, action, args) {
+    // 窗口由各客户端共享，仅 power 允许清空全局统计。
+    if (tool === "load_guard_recover" && action !== "checkpoint") { return true; }
     if (SHELL_TOOLS.has(tool) || tool === "terminal_session" || tool === "mcp_hub") return true;
     if (tool === "dispatch_agent" && action === "run") return true;
     if (tool === "wait_task" && args?.sendInput !== undefined && args.sendInput !== "") return true;
@@ -433,13 +462,23 @@ class AuditTrail {
   }
 }
 
+/** 以调用主体、操作、路径与请求键标识文件写入，跨进程同步近期回执。 */
 class ReceiptLedger {
-  constructor({ dataDir, maxBytes = 5 * 1024 * 1024, dedupeWindowMs = 60_000 } = {}) {
+  constructor({ dataDir, maxBytes = 5 * 1024 * 1024, dedupeWindowMs = 60_000, currentOwner = () => "" } = {}) {
+    this.currentOwner = currentOwner;
     this.receiptsPath = path.join(dataDir, "file-receipts.jsonl");
     this.maxBytes = maxBytes;
     this.windowMs = dedupeWindowMs;
     this.recent = new Map();
     fs.mkdirSync(dataDir, { recursive: true });
+    this.#refresh();
+  }
+
+  #refresh() {
+    const stat = fs.statSync(this.receiptsPath, { throwIfNoEntry: false });
+    const signature = stat ? [stat.ino, stat.size, stat.mtimeMs].join(":") : "";
+    // 同一文件的写锁覆盖查重和记录，持锁后才能判断其他实例是否刚提交回执。
+    if (this.signature === signature) { return; }
     // 重启与日志轮转后仅恢复近期回执，损坏的末行不影响已完整写入的记录。
     for (const file of [`${this.receiptsPath}.1`, this.receiptsPath]) {
       if (!fs.existsSync(file)) { continue; }
@@ -458,6 +497,7 @@ class ReceiptLedger {
         }
       } finally { fs.closeSync(fd); }
     }
+    this.signature = signature;
     this.#prune();
   }
 
@@ -485,19 +525,27 @@ class ReceiptLedger {
     }
   }
 
+  /** 显式请求键只允许成功一次，隐式去重仅适用于同一主体且文件未变化的短期重试。 */
   checkDuplicate({ op, filePath, payload, idempotencyKey = "" }) {
+    this.#refresh();
     this.#prune();
     const payloadHash = this.#hash(Buffer.from(String(payload ?? ""), "utf8"));
     const normalized = CASE_FOLD ? path.resolve(filePath).toLowerCase() : path.resolve(filePath);
-    const key = this.#hash(idempotencyKey
+    const owner = this.currentOwner();
+    const scope = owner ? owner + ":" : "";
+    const key = this.#hash(scope + (idempotencyKey
       ? `idem:${op}:${normalized}:${String(idempotencyKey).slice(0, 128)}`
-      : `auto:${op}:${normalized}:${payloadHash}`);
+      : `auto:${op}:${normalized}:${payloadHash}`));
     const prior = this.recent.get(key);
     if (!prior) return { duplicate: false, key, payloadHash };
     if (Date.now() - prior.atMs > (idempotencyKey ? 300_000 : this.windowMs)) return { duplicate: false, key, payloadHash };
     // 同一个业务键不能用于提交不同内容。
     if (idempotencyKey && prior.receipt.payloadHash !== payloadHash) {
       throw new Error("IDEMPOTENCY_CONFLICT 该幂等键已用于其他内容");
+    }
+    // 后续写入或删除不会使已成功的显式请求重新生效。
+    if (idempotencyKey) {
+      return { duplicate: true, key, payloadHash, priorReceipt: prior.receipt };
     }
     const current = this.computeFileSha256(filePath);
     if (current && prior.receipt.sha256After && current === prior.receipt.sha256After) {
@@ -506,6 +554,7 @@ class ReceiptLedger {
     return { duplicate: false, key, payloadHash };
   }
 
+  /** 持久化已提交的文件摘要，落盘失败时告知调用者先检查结果，避免盲目重试。 */
   record({ op, filePath, sha256Before, sha256After, bytesBefore, bytesAfter, changed, key, payloadHash }) {
     const receipt = {
       id: `rcpt_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
@@ -526,8 +575,10 @@ class ReceiptLedger {
         const backup = `${this.receiptsPath}.1`;
         fs.renameSync(this.receiptsPath, backup);
       }
-      fs.appendFileSync(this.receiptsPath, JSON.stringify(receipt) + "\n", "utf8");
-    } catch {}
+      fs.appendFileSync(this.receiptsPath, JSON.stringify(receipt) + "\n", {encoding:"utf8", mode:0o600});
+    } catch (error) {
+      throw new Error("文件已写入，但回执保存失败，请重新读取文件核对，勿重复提交", { cause: error });
+    }
     return receipt;
   }
 }

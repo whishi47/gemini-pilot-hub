@@ -3,7 +3,8 @@
 import { getAppContext } from "../server/app-context.mjs";
 import { defineTool, replyError, replyJson, replyText } from "./toolkit.mjs";
 
-export function registerBatchTools(server) {
+/** 使用请求实时可用的记忆权限，配置收紧后已注册的快照工具也立即生效。 */
+export function registerBatchTools(server, canReadMemory = () => false) {
   const ctx = getAppContext();
   const {
     path, z, locateRipgrepBinary, readManyFiles, patchManyFiles, outlineManyFiles, searchManyQueries, assembleProjectSnapshot, executeChecks, APP_VERSION, recordAudit, resolveAllowedPath, checkpointStore
@@ -139,7 +140,8 @@ export function registerBatchTools(server) {
     run: async ({ projectDir, maxChars }) => {
         const resolved = resolveAllowedPath(projectDir);
         recordAudit("project_bootstrap", { resolved });
-        const res = await assembleProjectSnapshot(resolved, { ...ctx.memoryPaths(), resolveAllowedPath, maxChars });
+        const memory = canReadMemory() ? ctx.memoryPaths() : {};
+        const res = await assembleProjectSnapshot(resolved, { ...memory, resolveAllowedPath, maxChars });
         if (updateState.updateAvailable) {
           res.updateNotice = `New Gemini Pilot Hub v${updateState.latest} is available (current v${APP_VERSION}). Update via 'git pull' or ${updateState.releaseUrl}`;
         }

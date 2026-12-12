@@ -156,7 +156,14 @@ export async function runPipeline({
       if (aliases.has(id)) return validationError(`流水线存在重复步骤别名：${id}。`);
       aliases.add(id);
     }
-    if (!item.tool || !isToolAvailable(String(item.tool))) return validationError(`第 ${index} 步调用了未知或当前禁用的工具：${String(item.tool || "")}。`);
+    // 工具组禁用和未知工具与直接调用共用 404，流水线自身禁止嵌套的操作保持参数错误。
+    if (!item.tool || !isToolAvailable(String(item.tool))) {
+      const error = validationError(`第 ${index} 步调用了未知或当前禁用的工具：${String(item.tool || "")}。`);
+      if (item.tool && !["run_pipeline", "load_guard_recover", "mcp_hub"].includes(item.tool)) {
+        error.structuredContent = {ok:false, status:404, code:"TOOL_UNAVAILABLE", index};
+      }
+      return error;
+    }
   }
 
   const stepMap = new Map();
@@ -165,6 +172,7 @@ export async function runPipeline({
   const mediaBlocks = [];
   let lastText = "";
   let failed = false;
+  let firstPolicyFailure;
   let invokedSteps = 0;
   const maxMedia = 8;
 
@@ -213,7 +221,15 @@ export async function runPipeline({
     const record = { text: parsed.text, json: parsed.json, ok };
     stepMap.set(String(index), record);
     if (step.id) stepMap.set(String(step.id), record);
-    summaries.push({ index, id, tool, ok, durationMs: Date.now() - stepStarted, outputChars: parsed.text.length, ...(parsed.media.length ? { mediaCount: parsed.media.length, mediaTypes } : {}) });
+    const detail = result?.structuredContent;
+    const errorFields = {};
+    // 只传播网关认可的错误码，保留第一处失败步骤供 REST 和 MCP 统一定位。
+    if (!ok && [403, 404, 409, 423, 429].includes(detail?.status)) {
+      errorFields.status = detail.status;
+      errorFields.code = detail.code;
+      firstPolicyFailure ??= {ok:false, ...errorFields, tool, index, id};
+    }
+    summaries.push({ index, id, tool, ok, ...errorFields, durationMs: Date.now() - stepStarted, outputChars: parsed.text.length, ...(parsed.media.length ? { mediaCount: parsed.media.length, mediaTypes } : {}) });
     outputs.push(returnAllSteps || !ok ? parsed.text : null);
     lastText = parsed.text;
     for (const block of parsed.media) {
@@ -251,6 +267,7 @@ export async function runPipeline({
   const fitted = fitPayload(payloadFactory, limit, outputs.map((value) => value === null ? null : value));
   return {
     content: [{ type: "text", text: fitted.text }, ...mediaBlocks],
+    ...(firstPolicyFailure ? { structuredContent: firstPolicyFailure } : {}),
     ...(failed ? { isError: true } : {})
   };
 }

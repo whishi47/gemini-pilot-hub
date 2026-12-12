@@ -7,6 +7,36 @@ import os from "node:os";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
+test("两个 stdio 实例共享写入回执，并发提交后重试不重复追加", async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "pilot-concurrent-"));
+    const filePath = path.join(root, "parallel.txt");
+    fs.writeFileSync(path.join(root,"config.json"), JSON.stringify({
+        disableUpdateCheck:true, allowedRoots:[root], defaultWorkspaceDir:root, defaultCwd:root, loadGuard:{enabled:false}
+    }));
+    const clients = [1,2].map(id => new Client({name:"pilot-stdio-" + id, version:"1"}));
+    t.after(async () => {
+        await Promise.all(clients.map(client => client.close()));
+        fs.rmSync(root, {recursive:true,force:true});
+    });
+    await Promise.all(clients.map(client => client.connect(new StdioClientTransport({
+        command:process.execPath, args:[fileURLToPath(new URL("../core/mcp-server.mjs", import.meta.url)),"--stdio"],
+        env:{GEMINI_PILOT_DATA_DIR:root}, stderr:"ignore"
+    }), {timeout:30000})));
+    const append = (client, content) => client.callTool({name:"write_file",
+        arguments:{filePath,content,append:true,idempotencyKey:content}});
+    for (const pair of [["once","once"], ["left","right"]]) {
+        const results = await Promise.all(clients.map((client,i) => append(client, pair[i])));
+        assert.ok(results.some(result => !result.isError));
+        // 锁冲突允许重试，已成功的请求即使发生在另一个进程也只能执行一次。
+        for (const [i,result] of results.entries()) {
+            if (result.isError) { assert.match(result.content[0].text,/写入冲突/); }
+            assert.ok(!(await append(clients[i],pair[i])).isError);
+        }
+    }
+    assert.match(fs.readFileSync(filePath,"utf8"), /^once(?:leftright|rightleft)$/);
+    assert.deepEqual(fs.readdirSync(path.join(root,"edit_backups",".write-locks")), []);
+});
+
 test("真实 stdio 入口验证默认与可选清单、回滚和重启后追加去重", async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "pilot-stdio-"));
     const skillDirs = ["one","two"].map(name => path.join(root,name));

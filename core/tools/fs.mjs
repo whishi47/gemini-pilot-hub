@@ -1,6 +1,6 @@
 // Gemini Pilot Hub - 模块化 MCP 运行时。
 // SPDX-License-Identifier: AGPL-3.0-only
-import { writeUtf8File } from "../runtime/fs-ops.mjs";
+import { withFileLocks, writeUtf8File } from "../runtime/fs-ops.mjs";
 import { getAppContext } from "../server/app-context.mjs";
 import { defineTool, replyError, replyJson, replyText } from "./toolkit.mjs";
 
@@ -11,6 +11,12 @@ export function registerFsTools(server) {
   } = ctx;
   const config = ctx.configProxy;
   const updateState = ctx.updateStateProxy;
+  /** 文件锁同时覆盖查重和回执写入，避免两个实例同时判定同一请求为首次提交。 */
+  const guardedWrite = perform => args => {
+    const resolved = resolveAllowedPath(args.filePath);
+    const run = () => perform(args, resolved);
+    return args.dryRun ? run() : withFileLocks([resolved], run);
+  };
   defineTool(server, {
     name: "list_dir",
     description: "列出指定目录下的文件与子目录。",
@@ -67,8 +73,7 @@ export function registerFsTools(server) {
         expectedSha256: z.string().regex(/^[a-f\d]{64}$/i).optional().describe("写入前的文件摘要"),
         idempotencyKey: z.string().max(128).optional().describe("幂等键")
       },
-    run: async ({ filePath, content, append, idempotencyKey, expectedSha256 }) => {
-        const resolved = resolveAllowedPath(filePath);
+    run: guardedWrite(({ content, append, idempotencyKey, expectedSha256 }, resolved) => {
         recordAudit("write_file", { resolved, len: content.length, append, hasIdempotencyKey: Boolean(idempotencyKey) });
         const op = append ? "write_file:append" : "write_file:overwrite";
         const dupCheck = (append || idempotencyKey)
@@ -81,7 +86,7 @@ export function registerFsTools(server) {
                 duplicateOf: dupCheck.priorReceipt.id,
                 filePath: resolved,
                 receipt: dupCheck.priorReceipt,
-                note: "Skipped duplicate write retry because file still matches prior receipt."
+                note: "此请求已成功，返回历史回执。当前文件可能已有后续修改。"
               });
         }
         const { bytesBefore, bytesAfter, sha256Before, sha256After } = writeUtf8File({
@@ -104,7 +109,7 @@ export function registerFsTools(server) {
             text: `${append ? "Appended" : "Wrote"} ${content.length} chars to ${resolved} (receipt: ${receipt.id}, sha256: ${sha256After?.slice(0, 12)})`
           }]
         };
-      }
+      })
   });
 
   defineTool(server, {
@@ -123,20 +128,19 @@ export function registerFsTools(server) {
         rollbackOnFail: z.boolean().optional().default(false).describe("写入后校验失败时恢复原文件"),
         idempotencyKey: z.string().max(128).optional().describe("幂等键")
       },
-    run: async ({ filePath, target, replacement, replaceAll, dryRun, fuzzyMatch, expectedSha256, verify, rollbackOnFail, idempotencyKey }) => {
-        const resolved = resolveAllowedPath(filePath);
+    run: guardedWrite(({ target, replacement, replaceAll, dryRun, fuzzyMatch, expectedSha256, verify, rollbackOnFail, idempotencyKey }, resolved) => {
         recordAudit("edit_file", { resolved, replaceAll, dryRun, fuzzyMatch, targetLen: target.length, repLen: replacement.length });
         let dupCheck = { duplicate: false, key: "", payloadHash: "" };
         if (!dryRun && idempotencyKey) {
-          dupCheck = fileReceipts.checkDuplicate({ op: "edit_file", filePath: resolved, payload: `${target}\0${replacement}`, idempotencyKey });
+          const payload = JSON.stringify([target, replacement, replaceAll, fuzzyMatch]);
+          dupCheck = fileReceipts.checkDuplicate({ op: "edit_file", filePath: resolved, payload, idempotencyKey });
           if (dupCheck.duplicate) {
             return replyJson({ ok: true, changed: false, duplicateOf: dupCheck.priorReceipt.id, filePath: resolved, receipt: dupCheck.priorReceipt });
           }
         }
-        const sha256Before = !dryRun ? fileReceipts.computeFileSha256(resolved) : null;
         const res = applyTextPatch({ filePath: resolved, target, replacement, replaceAll, dryRun, fuzzyMatch, expectedSha256, verify, rollbackOnFail });
         if (res.ok && !dryRun) {
-          const sha256After = fileReceipts.computeFileSha256(resolved);
+          const { sha256Before, sha256After } = res;
           const receipt = fileReceipts.record({
             op: "edit_file",
             filePath: resolved,
@@ -155,7 +159,7 @@ export function registerFsTools(server) {
           content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
           isError: !res.ok
         };
-      }
+      })
   });
 
   defineTool(server, {
@@ -297,6 +301,9 @@ export function registerFsTools(server) {
           overwrite,
           resolveAllowedPath
         });
+        // 直接调用和流水线各自只记一次实际落盘字节，失败路径没有写入量。
+        const event = request?.parentEvent ?? request?.event;
+        if (event) { event.writeBytes += res.bytes; }
         const detail = {
           ...baseLog,
           outcome: "saved",

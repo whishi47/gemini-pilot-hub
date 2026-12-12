@@ -111,22 +111,112 @@ function readMode(filePath) {
   try { return fs.statSync(filePath).mode & 0o777; } catch { return null; }
 }
 
+/** 仅回收已确认退出的本机进程留下的标记，随机标记避免误删后来者的锁。 */
+function releaseAbandonedLock(lock) {
+  const stat = fs.lstatSync(lock, {throwIfNoEntry:false});
+  // 未识别的文件或链接不能自动删除。
+  if (!stat?.isDirectory()) { return; }
+  const entries = fs.readdirSync(lock);
+  const owner = entries.length === 1 && /^([1-9]\d{0,9})-[\da-f-]{36}$/.exec(entries[0]);
+  // 正在释放或来源未知的锁由下一次请求重试。
+  if (!owner) { return; }
+  try {
+    process.kill(Number(owner[1]), 0);
+  } catch (error) {
+    // 拒绝访问不代表进程已退出，只有 ESRCH 能作为孤锁证据。
+    if (error.code === "ESRCH") {
+      fs.unlinkSync(path.join(lock, entries[0]));
+      fs.rmdirSync(lock);
+    }
+  }
+}
+
+/** 先在私有目录建立持有者标记，再原子发布非空目录，避免异常退出留下空锁。 */
+function acquireWriteLock(directory, key) {
+  const lock = path.join(directory, key + ".lock");
+  const token = process.pid + "-" + crypto.randomUUID();
+  const staging = path.join(directory, token);
+  fs.mkdirSync(staging, {mode:0o700});
+  try {
+    fs.writeFileSync(path.join(staging, token), "", {flag:"wx", mode:0o600});
+    releaseAbandonedLock(lock);
+    fs.renameSync(staging, lock);
+  } catch (error) {
+    fs.rmSync(path.join(staging, token), {force:true});
+    fs.rmdirSync(staging);
+    throw new Error("文件写入冲突，未能取得写入锁，请稍后重试", {cause:error});
+  }
+  return () => {
+    // 先撤销公开目录项，避免其他进程在删除标记和目录之间取得同名锁。
+    fs.renameSync(lock, staging);
+    fs.unlinkSync(path.join(staging, token));
+    fs.rmdirSync(staging);
+  };
+}
+
+/**
+ * 用共享备份目录中的独占锁协调同一 Hub 的 HTTP 和 stdio 进程。
+ * 仅包裹同步读、改、回执落盘，锁竞争直接返回冲突，不阻塞事件循环。
+ * @param {string[]} files 已校验的目标文件
+ * @param {Function} operation 同步操作，返回值原样传递
+ */
+export function withFileLocks(files, operation) {
+  const directory = path.join(PATCH_BACKUP_DIR, ".write-locks");
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const fold = process.platform === "win32" || process.platform === "darwin";
+  const keys = files.map(file => {
+    const absolute = path.resolve(file);
+    return sha256Of(fold ? absolute.toLowerCase() : absolute);
+  });
+  const acquired = [];
+  try {
+    for (const key of [...new Set(keys)].sort()) {
+      acquired.push(acquireWriteLock(directory, key));
+    }
+    return operation();
+  } finally {
+    const errors = [];
+    for (const release of acquired.reverse()) {
+      try { release(); } catch (error) { errors.push(error); }
+    }
+    // 任一目录清理失败都要继续释放其余文件锁，并提示调用方先核对结果。
+    if (errors.length) { throw new AggregateError(errors, "文件锁释放异常，请检查文件和回执后再试"); }
+  }
+}
+
+/** 外部编辑器不参与 Hub 锁协议，提交前再次核对实际字节，包括文件被删除或新建。 */
+function checkFileBaseline(filePath, expected) {
+  const current = fs.existsSync(filePath) ? fs.readFileSync(filePath) : null;
+  // 缺失和空文件的业务语义不同，不能把删除视为空内容。
+  if (current === null ? expected !== null : !expected?.equals(current)) {
+    throw new Error("文件 SHA-256 冲突，内容已变化，请重新读取");
+  }
+}
+
 /**
  * 在目标文件同目录完成临时文件写入与原子替换，同时恢复 POSIX 权限位。
  * @param {string} filePath 目标文件路径
  * @param {Buffer} buffer 要写入的内容
  * @param {number|null} originalMode 原文件权限位
+ * @param {Buffer|null|undefined} expected 提交前的预期字节，null 表示仅允许新建
  * @returns {void}
  */
-export function atomicWriteFilePreserveMode(filePath, buffer, originalMode = null) {
+export function atomicWriteFilePreserveMode(filePath, buffer, originalMode = null, expected) {
   const dir = path.dirname(filePath);
   const tempPath = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${Date.now()}-${crypto.randomBytes(4).toString("hex")}.tmp`);
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(tempPath, buffer);
+    fs.writeFileSync(tempPath, buffer, { flag: "wx", mode: originalMode ?? 0o666 });
     if (typeof originalMode === "number") fs.chmodSync(tempPath, originalMode);
+    // 临时文件已具备最终权限，替换后不再修改可能被其他编辑器更新的目标。
+    if (expected !== undefined) { checkFileBaseline(filePath, expected); }
+    // 独占创建目标目录项，避免覆盖检查后刚出现的同名文件。
+    if (expected === null) {
+      fs.linkSync(tempPath, filePath);
+      fs.unlinkSync(tempPath);
+      return;
+    }
     fs.renameSync(tempPath, filePath);
-    if (typeof originalMode === "number") fs.chmodSync(filePath, originalMode);
   } catch (error) {
     try { fs.unlinkSync(tempPath); } catch {}
     throw new Error(`原子写入失败（${filePath}）：${error?.message || error}`);
@@ -144,8 +234,21 @@ export function writeUtf8File({ filePath, content, append, expectedSha256 }) {
   if (prior) { TextSnapshot.decode(prior); }
   const payload = Buffer.from(content, "utf8");
   TextSnapshot.decode(payload);
-  const output = append && prior ? Buffer.concat([prior, payload]) : payload;
-  atomicWriteFilePreserveMode(filePath, output, prior ? readMode(filePath) : null);
+  let output = payload;
+  // 已存在的文件使用系统追加语义，避免用旧快照替换整个文件而丢失其他写入。
+  if (append && prior) {
+    checkFileBaseline(filePath, prior);
+    const fd = fs.openSync(filePath, fs.constants.O_APPEND | fs.constants.O_WRONLY);
+    try {
+      fs.writeFileSync(fd, payload);
+    } finally {
+      fs.closeSync(fd);
+    }
+    output = fs.readFileSync(filePath);
+  } else {
+    // 覆盖或首次创建都必须在提交点确认原始版本。
+    atomicWriteFilePreserveMode(filePath, output, prior ? readMode(filePath) : null, prior);
+  }
   return { sha256Before, sha256After: sha256Of(output), bytesBefore: prior?.length || 0, bytesAfter: output.length };
 }
 
@@ -241,14 +344,18 @@ class PatchPlanner {
 
 export let PATCH_BACKUP_DIR = path.join(os.tmpdir(), "gemini-pilot-hub-edit-backups");
 
+/** 备份与检查点使用同一主体标识，防止直接恢复备份绕过归属检查。 */
 class BackupVault {
   constructor() {
     this.directory = PATCH_BACKUP_DIR;
+    this.currentOwner = () => "";
   }
 
-  pointTo(directory) {
+  /** 绑定本地备份目录和服务端调用身份解析方法。 */
+  pointTo(directory, currentOwner) {
     if (typeof directory === "string" && directory) {
       this.directory = directory;
+      this.currentOwner = currentOwner;
       PATCH_BACKUP_DIR = directory;
     }
   }
@@ -262,6 +369,7 @@ class BackupVault {
       const sha256 = sha256Of(buffer);
       fs.writeFileSync(target, buffer);
       fs.writeFileSync(`${target}.json`, JSON.stringify({
+        ownerHash: this.currentOwner(),
         originalPath: filePath,
         savedAt: new Date().toISOString(),
         bytes: buffer.length,
@@ -287,6 +395,7 @@ class BackupVault {
       const sha256 = sha256Of(buffer);
       await fsp.writeFile(target, buffer);
       await fsp.writeFile(`${target}.json`, JSON.stringify({
+        ownerHash: this.currentOwner(),
         originalPath: filePath,
         savedAt: new Date().toISOString(),
         bytes: buffer.length,
@@ -326,6 +435,10 @@ class BackupVault {
     }
     if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
       throw new Error(`备份元数据格式无效（${metaPath}），无法恢复。`);
+    }
+    // 旧版没有归属字段的备份只能通过原本机入口恢复。
+    if ((meta.ownerHash ?? "") !== this.currentOwner()) {
+      throw new Error("备份不可用");
     }
     const hasMetaSha = Boolean(meta && typeof meta.sha256 === "string" && meta.sha256);
     if (!hasMetaSha) {
@@ -395,10 +508,13 @@ class FileTaskRunner {
     if (verified.originalPath) { resolveAllowedPath(verified.originalPath); }
     const target = resolveAllowedPath(destPath || verified.originalPath || this.vault.restoreSource(backup));
     if (!target) throw new Error("无法确定恢复目标，请提供 destPath。");
-    const targetMode = verified.originalMode ?? readMode(target);
-    const prior = fs.existsSync(target) ? this.vault.archive(target, fs.readFileSync(target), readMode(target)) : null;
-    atomicWriteFilePreserveMode(target, verified.buf, targetMode);
-    return { ok: true, action: "restore_backup", restoredFrom: backup, restoredTo: target, backupIntegrity: verified.integrity, ...(prior ? { preRestoreBackup: prior } : {}) };
+    return withFileLocks([target], () => {
+      const targetMode = verified.originalMode ?? readMode(target);
+      const baseline = fs.existsSync(target) ? fs.readFileSync(target) : null;
+      const prior = baseline ? this.vault.archive(target, baseline, readMode(target)) : null;
+      atomicWriteFilePreserveMode(target, verified.buf, targetMode, baseline);
+      return { ok: true, action: "restore_backup", restoredFrom: backup, restoredTo: target, backupIntegrity: verified.integrity, ...(prior ? { preRestoreBackup: prior } : {}) };
+    });
   }
 
   run({ action, sourcePath, destPath, overwrite = false, backupOnDelete = true, trashDir, resolveAllowedPath }) {
@@ -489,10 +605,10 @@ const fileTasks = new FileTaskRunner(backups);
 
 /**
  * 文件编辑检查点存储，仅保存受影响文件的备份引用和完整性摘要。
- * @param {{directory: string}} options 检查点目录
+ * @param {{directory: string, currentOwner?: Function}} options 检查点目录和归属解析函数
  * @returns {{create: Function, listCheckpoints: Function, restoreCheckpoint: Function}}
  */
-export function createCheckpointStore({ directory } = {}) {
+export function createCheckpointStore({ directory, currentOwner = () => "" } = {}) {
   const root = path.resolve(String(directory || path.join(os.tmpdir(), "gemini-pilot-hub-checkpoints")));
   fs.mkdirSync(root, { recursive: true });
 
@@ -501,10 +617,13 @@ export function createCheckpointStore({ directory } = {}) {
     return path.join(root, `${checkpointId}.json`);
   };
 
+  // 无归属的旧检查点只归原默认入口，新检查点保存鉴权主体的摘要。
+  const owns = record => record && (record.ownerHash ?? "") === currentOwner();
   const create = ({ reason = "batch_edit", files = [] } = {}) => {
     const checkpointId = `edit-${Date.now()}-${process.pid}-${crypto.randomBytes(3).toString("hex")}`;
     const record = {
       checkpointId,
+      ownerHash: currentOwner(),
       createdAt: new Date().toISOString(),
       reason: String(reason || "batch_edit").slice(0, 200),
       files: files.filter((item) => item?.backupPath).map((item) => ({
@@ -536,7 +655,7 @@ export function createCheckpointStore({ directory } = {}) {
         const full = path.join(root, name);
         try { return JSON.parse(fs.readFileSync(full, "utf8")); } catch { return null; }
       })
-      .filter(Boolean)
+      .filter(owns)
       .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
       .slice(0, cap);
   };
@@ -546,6 +665,8 @@ export function createCheckpointStore({ directory } = {}) {
     if (!fs.existsSync(target)) throw new Error(`检查点不存在：${checkpointId}`);
     let record;
     try { record = JSON.parse(fs.readFileSync(target, "utf8")); } catch (error) { throw new Error(`检查点元数据损坏：${error?.message || error}`); }
+    // 保持列表与按编号恢复同一边界，不透露其他主体的备份细节。
+    if (!owns(record)) { throw new Error(`检查点不存在：${checkpointId}`); }
     if (!Array.isArray(record.files) || record.files.length === 0) throw new Error("检查点没有可恢复文件。");
 
     // 先完成全部路径复核和 SHA-256 校验，再写入任何目标文件。
@@ -564,10 +685,15 @@ export function createCheckpointStore({ directory } = {}) {
       }
       return { targetPath, verified, originalMode: verified.originalMode ?? readMode(targetPath), prior, mode: readMode(targetPath) };
     });
+    return withFileLocks(prepared.map(item => item.targetPath), () => restorePrepared(checkpointId, prepared));
+  };
+
+  /** 提交和失败补偿均核对基线，防止覆盖检查之后的独立保存。 */
+  const restorePrepared = (checkpointId, prepared) => {
     const restored = [];
     try {
       for (const item of prepared) {
-        atomicWriteFilePreserveMode(item.targetPath, item.verified.buf, item.originalMode);
+        atomicWriteFilePreserveMode(item.targetPath, item.verified.buf, item.originalMode, item.prior);
         restored.push({ filePath: item.targetPath, sha256: item.verified.sha256, bytes: item.verified.buf.length });
       }
     } catch (error) {
@@ -575,8 +701,13 @@ export function createCheckpointStore({ directory } = {}) {
       const failed = [];
       for (const item of prepared.slice(0, restored.length).reverse()) {
         try {
-          if (item.prior) { atomicWriteFilePreserveMode(item.targetPath, item.prior, item.mode); }
-          else { fs.unlinkSync(item.targetPath); }
+          // 原本存在的文件只能覆盖本轮恢复的版本，新建文件也要核对后再撤销。
+          if (item.prior) {
+            atomicWriteFilePreserveMode(item.targetPath, item.prior, item.mode, item.verified.buf);
+          } else {
+            checkFileBaseline(item.targetPath, item.verified.buf);
+            fs.unlinkSync(item.targetPath);
+          }
         } catch (rollbackError) { failed.push(rollbackError); }
       }
       throw new AggregateError([error, ...failed], `恢复失败，回退失败 ${failed.length} 项`);
@@ -587,8 +718,9 @@ export function createCheckpointStore({ directory } = {}) {
   return { directory: root, create, listCheckpoints, restoreCheckpoint };
 }
 
-export function setupPatchBackupTarget(dir) {
-  backups.pointTo(dir);
+/** 指定编辑备份库，未接入请求上下文时沿用本机默认归属。 */
+export function setupPatchBackupTarget(dir, currentOwner = () => "") {
+  backups.pointTo(dir, currentOwner);
 }
 
 export function readPatchBackupTarget() {
@@ -639,17 +771,22 @@ export function applyTextPatch({ filePath, target, replacement, replaceAll = fal
   if (!dryRun) {
     // 备份期间若有其他进程改动原件，则不进入写入和回滚步骤。
     if (!fs.readFileSync(filePath).equals(buffer)) { throw new Error("写入前 SHA-256 冲突"); }
+    let committed = false;
     try {
-      atomicWriteFilePreserveMode(filePath, output, originalMode); // 先提交后校验
+      atomicWriteFilePreserveMode(filePath, output, originalMode, buffer);
+      committed = true;
       if (verify) {
         const written = fs.readFileSync(filePath);
         verifyResult = { ok: sha256Of(written) === sha256Of(output), sha256: sha256Of(written) };
         if (!verifyResult.ok) throw new Error("写入后校验摘要不一致。");
       }
     } catch (error) {
-      if (rollbackOnFail) {
-        try { atomicWriteFilePreserveMode(filePath, buffer, originalMode); } catch (rollbackError) {
-          error.message += ` 回滚失败：${rollbackError?.message || rollbackError}`;
+      // 仅撤销已成功提交且仍属本次编辑的版本，保留后续人工保存和原始备份。
+      if (committed && rollbackOnFail) {
+        try {
+          atomicWriteFilePreserveMode(filePath, buffer, originalMode, output);
+        } catch (rollbackError) {
+          error.message += ` 回滚失败：${rollbackError?.message || rollbackError}。原始备份：${backup}`;
         }
       }
       throw error;

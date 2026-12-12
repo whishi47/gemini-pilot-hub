@@ -52,7 +52,7 @@
   <rect x="54" y="298" width="196" height="82" rx="10" fill="#eef2ff" stroke="#a5b4fc"/>
   <text x="68" y="324" class="t-box">IDE MCP 客户端</text>
   <text x="68" y="346" class="t-item">Cursor / Claude / VS Code</text>
-  <text x="68" y="364" class="t-muted">通过 --stdio 管道零延迟调用</text>
+  <text x="68" y="364" class="t-muted">通过 --stdio 本地直连</text>
 
   <rect x="54" y="396" width="196" height="82" rx="10" fill="#f0fdfa" stroke="#5eead4"/>
   <text x="68" y="422" class="t-box">手机端 / 远程终端</text>
@@ -60,9 +60,9 @@
   <text x="68" y="462" class="t-muted">随时巡检构建与任务进度</text>
 
   <!-- Step 1 Arrow -->
-  <rect x="292" y="276" width="32" height="22" rx="6" fill="#2563eb"/>
-  <text x="308" y="291" text-anchor="middle" class="t-badge">01</text>
-  <text x="332" y="291" class="t-step">HTTPS 隧道 / stdio</text>
+  <rect x="326" y="250" width="32" height="22" rx="6" fill="#2563eb"/>
+  <text x="342" y="265" text-anchor="middle" class="t-badge">01</text>
+  <text x="342" y="291" text-anchor="middle" class="t-step">HTTPS / stdio</text>
   <line x1="268" y1="310" x2="412" y2="310" stroke="#2563eb" stroke-width="2.5" marker-end="url(#arrBlue)"/>
   <text x="340" y="330" text-anchor="middle" class="t-muted">JSON-RPC (tools/call)</text>
 
@@ -93,13 +93,13 @@
   <text x="454" y="410" class="t-item">• 54 个带 annotations 注解工具统一分发</text>
   <text x="454" y="432" class="t-item">• TaskRegistry：多进程并发池 + 增量日志偏移</text>
   <text x="454" y="454" class="t-item">• wait_task(taskIds, any|all) 统一收敛结果</text>
-  <text x="454" y="476" class="t-item">• ConfigManager 2 秒热重载 + 共享 MEMORY.md</text>
+  <text x="454" y="476" class="t-item">• 配置热重载与客户端记忆隔离</text>
   <text x="454" y="498" class="t-item">• 超时自动按进程树（taskkill /T）强回收</text>
 
   <!-- Step 4 Branching Arrows -->
   <rect x="774" y="292" width="30" height="22" rx="6" fill="#4f46e5"/>
   <text x="789" y="307" text-anchor="middle" class="t-badge">04</text>
-  <text x="810" y="307" class="t-step">并发派发与执行</text>
+  <text x="789" y="334" text-anchor="middle" class="t-step">分派</text>
 
   <path d="M 758 414 L 822 414 L 822 224 L 872 224" fill="none" stroke="#4f46e5" stroke-width="2.2" marker-end="url(#arrBlue)"/>
   <path d="M 758 434 L 822 434 L 822 472 L 872 472" fill="none" stroke="#0d9488" stroke-width="2.2" marker-end="url(#arrTeal)"/>

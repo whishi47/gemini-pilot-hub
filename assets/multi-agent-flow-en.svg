@@ -51,7 +51,7 @@
   <rect x="54" y="298" width="196" height="82" rx="10" fill="#eef2ff" stroke="#a5b4fc"/>
   <text x="68" y="324" class="t-box">IDE MCP Clients</text>
   <text x="68" y="346" class="t-item">Cursor / Claude / VS Code</text>
-  <text x="68" y="364" class="t-muted">Zero-latency --stdio pipe</text>
+  <text x="68" y="364" class="t-muted">Local --stdio pipe</text>
 
   <rect x="54" y="396" width="196" height="82" rx="10" fill="#f0fdfa" stroke="#5eead4"/>
   <text x="68" y="422" class="t-box">Mobile &amp; Remote</text>
@@ -59,9 +59,9 @@
   <text x="68" y="462" class="t-muted">Inspect builds &amp; task logs</text>
 
   <!-- Step 01 -->
-  <rect x="292" y="276" width="32" height="22" rx="6" fill="#2563eb"/>
-  <text x="308" y="291" text-anchor="middle" class="t-badge">01</text>
-  <text x="332" y="291" class="t-step">HTTPS / stdio</text>
+  <rect x="326" y="250" width="32" height="22" rx="6" fill="#2563eb"/>
+  <text x="342" y="265" text-anchor="middle" class="t-badge">01</text>
+  <text x="342" y="291" text-anchor="middle" class="t-step">HTTPS / stdio</text>
   <line x1="268" y1="310" x2="412" y2="310" stroke="#2563eb" stroke-width="2.5" marker-end="url(#arrBlueEn)"/>
   <text x="340" y="330" text-anchor="middle" class="t-muted">JSON-RPC (tools/call)</text>
 
@@ -89,13 +89,13 @@
   <text x="454" y="410" class="t-item">• 54 Annotated Tools Dispatcher</text>
   <text x="454" y="432" class="t-item">• TaskRegistry: Async Pool + Offset Logs</text>
   <text x="454" y="454" class="t-item">• wait_task(taskIds, any|all) Fan-In</text>
-  <text x="454" y="476" class="t-item">• 2s Config Hot Reload + MEMORY.md</text>
+  <text x="454" y="476" class="t-item">• Config reload + per-client memory</text>
   <text x="454" y="498" class="t-item">• Process-Tree Timeout Termination</text>
 
   <!-- Step 04 -->
   <rect x="774" y="292" width="30" height="22" rx="6" fill="#4f46e5"/>
   <text x="789" y="307" text-anchor="middle" class="t-badge">04</text>
-  <text x="810" y="307" class="t-step">Parallel Dispatch</text>
+  <text x="789" y="334" text-anchor="middle" class="t-step">Dispatch</text>
 
   <path d="M 758 414 L 822 414 L 822 224 L 872 224" fill="none" stroke="#4f46e5" stroke-width="2.2" marker-end="url(#arrBlueEn)"/>
   <path d="M 758 434 L 822 434 L 822 472 L 872 472" fill="none" stroke="#0d9488" stroke-width="2.2" marker-end="url(#arrTealEn)"/>

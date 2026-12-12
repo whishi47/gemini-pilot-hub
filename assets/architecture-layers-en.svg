@@ -77,7 +77,7 @@
 
   <rect x="54" y="256" width="290" height="52" rx="10" fill="#ecfeff" stroke="#67e8f9" stroke-width="1"/>
   <text x="68" y="278" class="card-title">Tailscale Funnel (*.ts.net)</text>
-  <text x="68" y="296" class="card-sub">Free Permanent HTTPS · Zero Domain</text>
+  <text x="68" y="296" class="card-sub">Public HTTPS via Funnel</text>
 
   <rect x="358" y="256" width="290" height="52" rx="10" fill="#ecfeff" stroke="#67e8f9" stroke-width="1"/>
   <text x="372" y="278" class="card-title">Cloudflare Tunnel</text>
@@ -120,19 +120,19 @@
   <text x="54" y="506" class="layer-tag">LAYER 4 · MODULAR TOOL CORE (54 ANNOTATED TOOLS · core/tools/* &amp; core/runtime/*)</text>
 
   <rect x="54" y="518" width="212" height="60" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
-  <text x="68" y="540" class="card-title">File / Search / Batch (13)</text>
-  <text x="68" y="558" class="card-sub">Stream Read · BOM/CRLF · Fair Quota</text>
+  <text x="68" y="540" class="card-title">Core tools (18)</text>
+  <text x="68" y="558" class="card-sub">Files · Search · Batch · Load</text>
 
   <rect x="280" y="518" width="214" height="60" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
-  <text x="294" y="540" class="card-title">Shell / Script / Git / Proc (9)</text>
+  <text x="294" y="540" class="card-title">Execution (6) + Git (2)</text>
   <text x="294" y="558" class="card-sub">UTF-16LE · Native JS/Py · Checks</text>
 
   <rect x="508" y="518" width="214" height="60" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
-  <text x="522" y="540" class="card-title">Dual Browser Bridges (2)</text>
-  <text x="522" y="558" class="card-sub">Chrome DevTools (33) · CUA</text>
+  <text x="522" y="540" class="card-title">Browser tools (3)</text>
+  <text x="522" y="558" class="card-sub">DevTools · CUA · Handoff</text>
 
   <rect x="736" y="518" width="212" height="60" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
-  <text x="750" y="540" class="card-title">Desktop UIA / OCR / Vision (15)</text>
+  <text x="750" y="540" class="card-title">Desktop and vision (15)</text>
   <text x="750" y="558" class="card-sub">WinRT OCR · C# NCC · Vision</text>
 
   <line x1="500" y1="592" x2="500" y2="612" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrowBlueEn)"/>
@@ -163,7 +163,7 @@
 
   <rect x="764" y="652" width="184" height="52" rx="10" fill="#f5f3ff" stroke="#a78bfa"/>
   <text x="856" y="676" text-anchor="middle" class="pill-text">Cline / OpenCode / Aider</text>
-  <text x="856" y="693" text-anchor="middle" class="card-sub">DSH &amp; Shared MEMORY.md</text>
+  <text x="856" y="693" text-anchor="middle" class="card-sub">DSH · Custom CLIs</text>
 
   <!-- RIGHT SIDEBAR -->
   <rect x="996" y="96" width="248" height="626" rx="16" fill="#ffffff" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="6 4" filter="url(#cardShadowEn)"/>
@@ -176,7 +176,7 @@
   <text x="1032" y="228" class="card-sub">gemini.google.com/usage</text>
   <rect x="1032" y="244" width="176" height="12" rx="6" fill="#e2e8f0"/>
   <rect x="1032" y="244" width="144" height="12" rx="6" fill="#10b981"/>
-  <text x="1032" y="274" class="card-sub">5h Remaining 82% · Reset Timer</text>
+  <text x="1032" y="274" class="card-sub">Example · 82% remaining</text>
 
   <rect x="1016" y="310" width="208" height="132" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
   <text x="1032" y="336" class="card-title">Atomic Vault Switcher</text>

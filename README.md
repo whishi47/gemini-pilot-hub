@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="./assets/logo-gemini-pilot.png" width="128" height="128" alt="Gemini Pilot Hub 炫彩 G 图标" />
+<img src="./assets/logo.svg" width="96" height="96" alt="Gemini Pilot Hub 蓝色星形标志" />
 
 # Gemini Pilot Hub
 
-**让你的 Gemini 再多一个，变成你的第二个 Antigravity**
+**让 Gemini 连接本地开发环境**
 
-*Gemini Pilot Hub 是一个本地优先的 MCP 调度中枢，可连接 Gemini 网页端、桌面端和手机端，为它们装上手和脚，协助你完成读代码、改代码、写代码和自动化开发任务。*
+通过开源 MCP 服务，在 Gemini 对话中读写代码、运行测试、调试浏览器和调度本地 Agent。
 
 <p>
-  <a href="https://github.com/whishi47/gemini-pilot-hub/releases"><img src="https://img.shields.io/badge/version-v2.0.0-2563eb?style=flat-square" alt="Version v2.0.0" /></a>
+  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-v1.2.0-2563eb?style=flat-square" alt="Version v1.2.0" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-16a34a?style=flat-square" alt="License AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0ea5e9?style=flat-square" alt="Cross Platform" />
@@ -21,9 +21,9 @@
 </p>
 
 <p>
-  <a href="#框架是如何实现的端到端分层与多-agent-协作原理">架构与实现原理</a> ·
   <a href="#快速开始3-分钟跑通">快速开始</a> ·
-  <a href="#54-个内置工具完整速查表">54 工具清单</a> ·
+  <a href="#54-个内置工具完整速查表">54 个工具</a> ·
+  <a href="#框架是如何实现的端到端分层与多-agent-协作原理">架构与协作</a> ·
   <a href="#windows-顶部吸附额度浮窗与多账号原子切号hudwidgetpy">额度浮窗与切号</a> ·
   <a href="#双模式鉴权secretpath--oauth-21--一次性-pin">OAuth 2.1 鉴权</a> ·
   <a href="./CHANGELOG.md">更新日志</a> ·
@@ -34,75 +34,63 @@
 
 ---
 
-## 简介：它解决什么问题？
+## 第一次用，先试试代码审查
 
-在浏览器或桌面客户端里使用云端 AI 对话时，模型默认被隔离在沙盒之外——无法读改本机代码、无法执行本地构建或校验脚本、无法排查浏览器 Console/Network 报错，也无法联动电脑里已经安装的其他本地 CLI 编程代理。
+[接入客户端](#快速开始3-分钟跑通) 后，选一个有未暂存改动的 Git 仓库，试着在对话中发出这条请求。
 
-**Gemini Pilot Hub（v2.0.0）** 采用模块化 ESM 架构，在你的本机运行一个轻量的 **Streamable HTTP / stdio MCP 服务端**，并配套 **Windows 桌面运维面板** 与面向 iOS、Linux 和桌面浏览器的 **跨平台额度面板**：
+> 查看当前仓库的 Git 差异，列出受影响的模块和建议运行的测试。每条建议都附上对应的文件路径。先不要修改文件。
 
-- **全栈本地工程能力**：开箱提供 **54 个**带标准 MCP `annotations` 注解的本地工具，覆盖流式大文件读取、保留 BOM/CRLF 的容错改码、水漫公平配额批量检索、免 Shell 执行 Node/Python、Git 非交互读写、双栈浏览器调试、桌面 UIA 操控以及离线 OCR/模板找图。
-- **多 Agent 异步协作中枢**：通过 `dispatch_agent` 统一编排本机已安装且由你手动授权的 CLI 智能体（Claude Code、Codex、Cline、OpenCode、Aider、DSH、Antigravity、Gemini CLI 或任意自定义命令），支持多任务并发等待（`any`/`all`）、增量日志流与共享 `MEMORY.md` 记忆。
-- **零额外管理端口**：额度面板复用已经鉴权的 MCP HTTP 入口，不新增监听端口；运维操作通过命令行、热重载 `core/config.json` 与桌面一键生成的 **`Gemini Pilot Hub.cmd`** 完成。
-- **长对话防失控 + 多端额度可视**：服务端内置 5 分钟滑动窗口负载门阀（`rate-guard`）与本地检查点恢复；iOS、Linux 和桌面浏览器通过受保护的 `/quota` 面板查看额度、错误日志和图片调用回执；Windows 端继续提供 `hud/widget.py` 单层玻璃浮窗，紧贴 `Gemini.exe` 顶部展示 5 小时 / 每周余量并支持同盘原子切号。
-- **Antigravity 额度不够用怎么办？把Gemini官方的额度利用起来，发挥订阅套餐的最大优势。**
+Hub 在你的电脑上运行。这个例子只需开放 `core` 和 `git` 两组工具，使用 `readonly` 权限即可。Gemini 可以通过 `git_inspect` 查看差异，再用 `grep_search` 和 `read_file` 查找相关测试。
 
-### 支持的客户端形态
+默认提供 **7 组共 54 个工具**。需要改代码、运行测试或调度本地 Agent 时，可以 [按客户端分配权限和工具](#按客户端分配权限和工具)。用于接入外部 stdio 服务的 `mcp_hub` 默认关闭，启用后共 55 个工具。
 
-| 客户端 | 接入方式 | 支持情况 | 说明 |
-| :--- | :--- | :---: | :--- |
-| **Gemini 网页版**（`gemini.google.com`） | Streamable HTTP（公网 HTTPS） | ✅ 完整支持 | 通过自定义连接器接入，支持 `SecretPath` 或 `OAuth 2.1 + PIN` |
-| **Gemini 桌面端**（Windows） | Streamable HTTP（公网 HTTPS） | ✅ 完整支持 | 配套 `hud/widget.py` 顶部吸附额度条与一键切号 |
-| **手机端 Gemini** | 续聊已有会话 / 手机浏览器网页版 | ✅ 支持 | 电脑端开启过的会话可在手机 App 内继续触发工具；手机新建带 MCP 会话请使用手机浏览器访问 `gemini.google.com` |
-| **iOS / Linux 额度面板** | 已鉴权的 HTTPS 地址 `/mcp-<32位十六进制>/quota` 或 OAuth `/quota-panel` | ✅ 支持 | 通过 Safari、Linux 浏览器或任意支持 HTTPS 的客户端查看额度、错误日志、图片下载确认和 SHA-256 回执 |
-| **Claude Desktop / Cursor / VS Code / Windsurf** | 标准 `--stdio` | ✅ 完整支持 | 无需配置公网隧道，本机直接拉起 `node core/mcp-server.mjs --stdio` |
+### 选择接入方式
+
+| 使用场景 | 连接方式 | 如何开始 |
+| --- | --- | --- |
+| Gemini 网页版或 Windows 桌面端 | Streamable HTTP | 在自定义应用中填写公网 HTTPS 地址，使用 SecretPath 或 OAuth 2.1 与一次性 PIN 鉴权。 |
+| 手机端 Gemini | 继续已有对话 | 在手机 App 里继续电脑端的对话。新建带工具的对话时，用手机浏览器打开 [Gemini 网页版](https://gemini.google.com/)。 |
+| Claude Desktop、Cursor、VS Code 或 Windsurf | 本机 stdio | 由客户端启动 `node core/mcp-server.mjs --stdio`，无需公网隧道。 |
+
+在 iOS、Linux 和桌面浏览器上，可通过已鉴权的 `/mcp-<随机路径>/quota` 或 OAuth 的 `/quota-panel` 查看额度缓存、错误日志和图片回执。Windows 用户还可启用 [桌面额度浮窗](#windows-顶部吸附额度浮窗与多账号原子切号hudwidgetpy)。
 
 ---
 
 ## 框架是如何实现的：端到端分层与多 Agent 协作原理
 
-### 1. 五层架构全景图（从什么端到什么端）
+### 从对话到本机工具
 
-<p align="center">
-  <img src="./assets/architecture-layers.svg" alt="Gemini Pilot Hub 五层端到端架构全景图" width="100%" />
-</p>
+Gemini 通过 HTTPS 发送请求，本地编辑器也可以用 stdio 直接启动服务。Hub 根据客户端权限和工具组选择可用工具，文件工具在 `allowedRoots` 指定的目录内读写。
 
-简单来说，**Gemini Pilot Hub** 打通了一条 **“云端 / IDE 对话端 ⇄ 本机安全网关 ⇄ 本机执行器与多 Agent 集群”** 的双向控制链路：
-
-- **上游入口端（发起指令的“大脑”）**：既可以是公网上的 **Gemini 网页版 / Gemini 桌面端 / 手机端**（通过公网 HTTPS Streamable HTTP 接入），也可以是你电脑里的 **Claude Desktop / Cursor / VS Code / Windsurf**（通过零延迟 `--stdio` 管道接入）。
-- **中间核心端（运行在你自己电脑上的 MCP 中枢）**：`core/daemon.mjs` 守护进程同时拉起本地 MCP HTTP 服务（默认 `127.0.0.1:28790`）、公网穿透隧道以及可选的 `hud/widget.py` 浮窗，**零额外管理后台端口**。
-- **下游执行端（真正干活的“手脚与分身”）**：一边直接驱动你本机的文件系统、PowerShell/Bash、Git、Chrome 浏览器（DevTools & CUA）、Windows 桌面 UIA / 离线 WinRT OCR / 模板找图；另一边通过统一的任务调度器把复杂子任务并发派给本机已安装的其他编码 Agent（**Codex、Claude Code、WorkBuddy、Antigravity、Gemini CLI、Cline、OpenCode、Aider** 或任意自定义 CLI）。
-
-### 2. 从哪一层到哪一层：逐层实现拆解
-
-| 层级 | 核心职责 | 对应源码模块 | 关键实现细节 |
-| :--- | :--- | :--- | :--- |
-| **Layer 1：交互终端层** | 用户下达自然语言需求，由主控模型拆解计划并决定调用哪些工具 | Gemini Web / Desktop / Mobile · Cursor · Claude Desktop | 遵循标准 **MCP（Model Context Protocol）**，每个工具均携带 `readOnlyHint` / `destructiveHint` 等 `annotations` |
-| **Layer 2：传输与穿透层** | 把公网 HTTPS 或本机进程管道安全桥接到本机中枢 | `core/daemon-tunnel.mjs`、`core/daemon.mjs` | 支持 **Tailscale Funnel（`*.ts.net`）**、**Cloudflare Named/Quick Tunnel**、局域网/本机直连与标准 `--stdio`；拉起隧道时自动隔离代理变量（可用 `tunnelProxy` 显式放行） |
-| **Layer 3：网关、鉴权与治理层** | 挡住未授权请求、阻断越权路径、防止长对话死循环失控 | `core/server/http-entry.mjs`、`core/oauth2.mjs`、`core/security.mjs`、`core/rate-guard.mjs`、`core/server/config-store.mjs` | 1) **双鉴权**：`SecretPath` 常量时间比对防爆破，或完整 **OAuth 2.1 + PKCE S256 + 持久化一次性 PIN + 刷新令牌防重放**；<br/>2) **PathPolicy & Secret Shield**：强制 `allowedRoots` 目录边界、封禁敏感凭证文件、所有返回结果自动正则脱敏；<br/>3) **5 分钟负载门阀**：追踪调用次数/响应体积/耗时，超限自动软提示或硬熔断；<br/>4) **2 秒热重载**：修改 `config.json` 无需重启服务 |
-| **Layer 4：模块化工具内核层** | 将 54 个本地工具按 7 个默认工具组解耦注册并执行底层操作 | `core/tools/*.mjs`、`core/tools/tool-groups.mjs`、`core/runtime/*.mjs`、`core/bridge-stdio.mjs`、`core/win32-*.ps1` | 统一 `defineTool` 声明式包装器 + 异步流式大文件读 + 保留 BOM/CRLF 容错编辑 + 水漫公平配额批量检索 + `StdioMcpBridge` 桥接 DevTools/CUA + 离线 WinRT OCR 与内联 C# NCC 找图 |
-| **Layer 5：多 Agent 编排与执行层** | 统一并发调度多个外部 CLI 智能体，并管理进程树与共享记忆 | `core/server/agent-dispatch.mjs`、`core/server/task-registry.mjs`、`core/server/process-utils.mjs`、`core/runtime/memory-vision.mjs` | `TaskRegistry` 维护异步子进程池、增量 `stdoutOffset`/`stderrOffset` 日志流与 `taskkill /T` 超时进程树回收；跨 Agent 共享 `MEMORY.md` 记忆 |
-| **跨平台额度面板** | 在 iOS、Linux 和桌面浏览器展示额度与调用复盘信息 | `core/runtime/quota-panel.mjs`、`core/server/http-entry.mjs` | 复用已鉴权的 MCP HTTP 入口，不新增端口，展示本地额度缓存、错误日志、图片下载确认、落盘确认和 SHA-256 |
-| **旁路增强层（Windows 专属）** | 实时展示真实配额，并提供多账号物理隔离切号 | `hud/widget.py` | 独立 PyQt6 顶部吸附浮窗，复用系统自带 Edge 无头同步 5h / 7d 真实余量，并通过 `%APPDATA%\Gemini-Pilot-Vault` 执行同盘目录原子互换切号 |
-
-### 3. 端到端请求流转与多 Agent 协作是如何跑起来的？
-
-<p align="center">
-  <img src="./assets/multi-agent-flow.svg" alt="Gemini Pilot Hub 端到端请求流转与多 Agent 并发编排流程图" width="100%" />
-</p>
-
-一次典型的 **“Gemini 当总指挥 + 多 Agent 并行干活”** 完整链路如下：
-
-1. **Step 01（请求进入）**：你在 Gemini 网页版或桌面端下达复杂需求（例如：“重构后端模块，同时补单测并帮我排查前端控制台报错”），主控模型通过 HTTPS 隧道发出 MCP `tools/call` 请求。
-2. **Step 02（安全与门阀安检）**：请求先过 `OAuth 2.1 / SecretPath` 鉴权，再经 `PathPolicy` 校验目标工作区是否在 `allowedRoots` 内，同时由 `rate-guard` 记录 5 分钟窗口负载。
-3. **Step 03（工具路由与任务池登记）**：`core/tools/index.mjs` 将请求路由到对应工具；如果是耗时命令或外部 Agent 任务，`TaskRegistry` 立刻分配 `taskId` 并放入异步后台进程池，避免阻塞公网 HTTP 连接超时。
-4. **Step 04（多 Agent 并发派发 + 本机工具协同）**：
-   - 主控 Gemini 可在**同一轮并发**调用 `dispatch_agent(action="run", agent="codex", ...)` 让 **Codex** 改代码，同时派发 `agent="claude"`（**Claude Code**）做架构审查、派发 `agent="workbuddy"`（**WorkBuddy** 自定义 CLI）跑专项脚本、或派发 **Antigravity / Gemini CLI** 写文档；
-   - 与此同时，主控还能亲自调用 `browser_devtools` 抓取 Chrome 报错，并用 `wait_task(taskIds=[...], waitMode="all")` 一次性等待全部子 Agent 完工，按 `stdoutOffset` 增量拉取各自进度，必要时通过 `local_memory` 共享项目上下文；
-   - 若某个子 Agent 卡死超时，中枢会自动按进程树强制终止，不会留下僵尸进程。
-5. **Step 05（脱敏回传）**：所有执行输出在离开本机前统一经过 **Secret Shield**（自动抹除 API Key、Bearer Token、密码、私钥），超长日志自动溢出落盘至 `tmp_captures/spills/`，最后以干净的结构化 JSON-RPC 响应返回给主控 AI 汇总交付。
+[![客户端、传输、网关、工具和 Agent 的五层架构](./assets/architecture-layers.svg)](./assets/architecture-layers.svg)
 
 <details>
-<summary><strong>点击展开文本版 Mermaid 架构速览（纯文本渲染备份）</strong></summary>
+<summary>按层查看源码入口</summary>
+
+| 层级 | 负责什么 | 主要入口 |
+| --- | --- | --- |
+| 客户端 | 提交请求，展示工具结果 | Gemini 或本地 MCP 客户端 |
+| 传输 | 管理 HTTP 服务和隧道，或通过 stdio 接入 | [服务入口](./core/mcp-server.mjs) · [隧道](./core/daemon-tunnel.mjs) |
+| 网关 | 验证 HTTP 请求，检查权限和五分钟窗口内的负载 | [HTTP](./core/server/http-entry.mjs) · [权限](./core/security.mjs) · [负载](./core/rate-guard.mjs) |
+| 工具 | 按组注册文件、Git、命令、浏览器和桌面等工具 | [工具注册](./core/tools/index.mjs) · [分组](./core/tools/tool-groups.mjs) |
+| 任务 | 调度本地 Agent，管理任务状态和日志 | [调度](./core/server/agent-dispatch.mjs) · [任务记录](./core/server/task-registry.mjs) |
+
+</details>
+
+### 让两个 Agent 并行审查一次改动
+
+例如，让一个 Agent 检查接口兼容性，另一个检查测试覆盖。先在本机安装并启用相应的命令行 Agent，再由有执行权限的客户端发起任务。
+
+[![两个后台任务从派发到回传结果的流程](./assets/multi-agent-flow.svg)](./assets/multi-agent-flow.svg)
+
+1. 分别调用 `dispatch_agent`，为每个任务写明审查范围，保存返回的 `taskId`。
+2. 用 `get_task_status` 查看进度。通过 `stdoutOffset` 和 `stderrOffset` 只读取新增日志。
+3. 用 `wait_task` 传入两个任务 ID 并设置 `waitMode="all"`，等待两份结果后汇总问题、文件路径和测试建议。
+
+独立客户端默认各自保存记忆。需要跨客户端交接时，使用 `local_memory` 并显式指定 `scope: "handoff"`。
+
+<details>
+<summary><strong>查看 Mermaid 版架构图</strong></summary>
 
 ```mermaid
 flowchart LR
@@ -123,9 +111,9 @@ flowchart LR
 
 ## 核心能力全景
 
-### 1. 代码工程、水漫公平配额批量工具与 Git
+### 1. 文件编辑、批量检索与 Git
 - **一步完成项目热身（`project_bootstrap`）**：单次调用聚合顶层目录树、Git 状态与近期提交、`package.json` 脚本、`README.md`/`AGENTS.md` 摘录以及关联记忆片段。
-- **水漫公平配额批量查询（`batch_read` / `batch_outline` / `batch_search`）**：在总字符预算（默认 `12,000`）下按最大最小公平配额动态分配每个条目的预算，避免单个大文件吞光配额导致后续文件返回空内容。
+- **批量查询（`batch_read` / `batch_outline` / `batch_search`）** 会在多个条目之间分配字符预算（默认共 `12,000` 个字符）。小文件用不完的额度会分给较大的文件，避免单个文件占满整个响应。
 - **无损精准改码与原子回滚（`edit_file` / `batch_edit` / `fs_manage`）**：自动识别并保留原文件 `UTF-8 BOM` 与 `CRLF`/`LF` 换行符；精确匹配失败时支持唯一缩进容错模糊匹配；修改前自动落盘备份，配合 `fs_manage(action="restore_backup")` 一键还原；`batch_edit` 支持跨文件预校验、失败整体回滚以及改后自动执行 `verify` 命令；删除文件默认移入回收站目录而非直接彻底抹除。
 - **安全大文件与加速检索（`read_file` / `find_files` / `grep_search` / `code_outline`）**：超过 `10MB` 的文件自动切换分块流式读取防止 OOM；`grep_search` 若检测到本机安装 `ripgrep (rg)` 自动加速，未安装时无缝回退至纯 Node.js 引擎。
 - **非交互 Git（`git_inspect` / `git_action`）**：强制 `GIT_TERMINAL_PROMPT=0` 防止后台卡死，写操作按动作白名单执行。
@@ -145,7 +133,7 @@ flowchart LR
 - **三套视觉定位引擎（3 工具）**：
   - `desktop_ocr_find`：直接调用 Windows 原生离线 **WinRT OCR**（支持中英文与 `a|b` 多关键词），不上传任何截图即可返回精确中心像素坐标并可选立即点击。
   - `desktop_find_image`：使用内联 C#（`.NET System.Drawing`）实现粗到精两阶段多尺度 **NCC 模板匹配**，零 Python/OpenCV 依赖。
-  - `vision_inspect`：本地调用视觉模型解析复杂画布或花体图标，支持 `crop` 局部裁剪后自动换算回全图坐标，密钥通过临时 `curl -K` 传递避免命令行泄露。
+  - `vision_inspect` 将图片或截图发送给配置的视觉服务（如 Gemini API）。可用 `crop` 限定发送区域，返回的坐标会换算到原图。
 
 ### 5. 5 分钟本地负载门阀（2 工具）
 - 详见下方 [本地负载门阀机制](#5-分钟本地负载门阀与检查点恢复)。
@@ -178,6 +166,9 @@ flowchart LR
 - `terminal_session` 按 `start`、`send`、`read`、`close` 操作。用返回的 `sessionId` 续用进程，按 `nextOffset` 继续读取。`expectRegex` 可等待提示符，超时会尝试结束进程树，检查 `cleanupConfirmed` 确认结果。
 - `system_inspect` 支持 `overview`、`disk`、`directory`、`file_stat`、`toolchain`、`processes`、`ports` 和 `scheduled_tasks`。受限平台或缺少依赖时请先运行 `npm run doctor`。
 - `edit_file` 与 `batch_edit` 的每项编辑可带 `expectedSha256`。单文件 `verify: true` 回读校验，批量 `verify.command` 需要执行权限。批量校验失败默认回滚，发现并发修改时保留现场。用 `fs_manage` 的 `list_checkpoints` 查看记录，核对后用 `restore_checkpoint` 和 `checkpointId` 手动恢复。
+- `write_file` 和 `edit_file` 按调用身份、操作和路径区分幂等键。近期回执仍在缓存且未超过 5 分钟时，同一键重试只返回历史回执，不会撤销后续修改。每个独立操作请使用新键。遇到写入锁冲突可稍后以原键重试，摘要冲突需先重新读取文件。
+- 同一台机器共享数据目录的 Hub 实例共同协调文本写入。其他编辑器不参与锁协议，建议编辑时携带 `expectedSha256`。备份与文件检查点只对创建身份可用，旧版未记录归属的备份和检查点仅从本机 stdio 入口恢复。
+- 关闭 `memory` 工具组后，`project_bootstrap` 返回空的 `memoryHits`。任务取消由创建进程的实例执行，`NOT_OWNER` 表示没有控制句柄，`CLEANUP_FAILED` 表示未确认取消。请检查任务最新状态，避免重复派发。
 - `browser_ask_user` 可请求用户手动登录。stdio 不弹出系统通知。HTTP 桌面通知可通过 `desktopNotifications: false` 关闭。
 
 ### 可选接入
@@ -188,64 +179,64 @@ flowchart LR
 
 ## 54 个内置工具完整速查表
 
-> 所有 54 个工具均已声明标准 MCP `toolAnnotations`（其中 19 个纯查询工具标记 `readOnlyHint: true`，破坏性操作标记 `destructiveHint: true`）。
+> 按 `enabledToolGroups` 的配置名称分组。54 个工具都提供 MCP `annotations`，其中 19 个标记为 `readOnlyHint: true`。
 
-| 领域分类 | 工具名 | 核心能力 | 典型场景 |
+| 工具组 | 工具名 | 核心能力 | 典型场景 |
 | :--- | :--- | :--- | :--- |
-| **编排与诊断** | `run_pipeline` | 顺序调用工具并引用前序结果 | 批量操作前先读取上下文 |
-| | `terminal_session` | 保持 PowerShell、Bash、Python 或 Node 进程 | 分轮调试 |
-| | `system_inspect` | 用固定查询获取系统信息 | 核对工具链、进程和端口 |
-| **人工协作** | `browser_ask_user` | 提示用户手动处理登录或验证码 | 等待用户确认 |
-| **负载门阀 (2)** | `load_guard_status` | 返回本地 5 分钟滑动窗口指标与当前水位（`NORMAL`/`WARN`/`COMPACT_REQUIRED`） | 长任务中途核查本地负载状态 |
-| | `load_guard_recover` | 保存本地恢复检查点（`context_checkpoints/`）并重置本地门阀窗口 | 触发硬暂停后保存阶段摘要并恢复继续 |
-| **文件与检索 (9)** | `list_dir` | 列出目录内容，默认跳过缓存与构建目录 | 快速浏览目录布局 |
+| `core` (18) | `list_dir` | 列出目录内容，默认跳过缓存与构建目录 | 快速浏览目录布局 |
 | | `read_file` | 按行范围读取文件（`>10MB` 自动分块流式读取防 OOM） | 精确查看源码、日志或配置 |
-| | `write_file` | 创建/覆写/追加写入文本文件，附 SHA-256 回执与 60s 防重复追加保护 | 生成新代码、脚本或文档 |
+| | `write_file` | 创建、覆盖或追加文本，返回 SHA-256 回执，支持幂等键 | 重试写入时避免重复追加 |
 | | `edit_file` | 局部文本替换，自动保留 BOM 与 CRLF/LF，支持唯一缩进模糊匹配、自动备份与 `dryRun` | 精准修 Bug 与局部重构 |
-| | `fs_manage` | 安全执行 `mkdir`/`copy`/`move`/`delete`/`restore_backup`（删除默认入回收站） | 整理文件或一键撤销误改 |
-| | `save_image_asset` | 从本地文件、Data URL 或安全的公网地址保存并校验图片资源 | 保存模型生成图片或项目视觉素材 |
 | | `find_files` | 按通配符递归定位文件，自动忽略 `node_modules`/`.git`/`build` 等 | 查找目标文件路径 |
 | | `grep_search` | 全目录文本/正则检索（优先自动调用 `rg`，缺失时回退纯 Node），支持 `contextLines` 与 `filesOnly` | 追踪符号定义与引用 |
 | | `code_outline` | 提取单文件类、函数、方法、标题与 JSON 顶层键及行号 | 阅读大文件前先看骨架省上下文 |
-| **批量与快照 (5)** | `batch_read` | 单次读取最多 10 个文件或行段（水漫公平配额） | 跨文件联查减少往返 |
+| | `fs_manage` | 安全执行 `mkdir`/`copy`/`move`/`delete`/`restore_backup`（删除默认入回收站） | 整理文件或一键撤销误改 |
+| | `save_image_asset` | 从本地文件、Data URL 或安全的公网地址保存并校验图片资源 | 保存模型生成图片或项目视觉素材 |
+| | `batch_read` | 单次读取最多 10 个文件或行段（按文件分配字符预算） | 跨文件联查减少往返 |
 | | `batch_edit` | 跨文件原子批量替换（先内存全校验，失败回滚），可选改后立即跑 `verify` 命令 | 跨模块同步改动并当场验证 |
-| | `batch_outline` | 单次提取最多 40 个文件的结构大纲（公平配额） | 快速建立多模块心智模型 |
 | | `batch_search` | 单次合并执行最多 10 条 `grep`/`find`/`git` 只读查询 | 多关键词并发摸排 |
-| | `project_bootstrap` | 一键输出项目顶层目录、Git 状态/提交、`package.json` 脚本、文档摘录与共享记忆 | 新对话首次接手仓库 |
-| **Git (2)** | `git_inspect` | 只读查询 `status` / `diff_stat` / `diff` / `log` | 审查当前工作区改动与提交历史 |
+| | `batch_outline` | 单次提取最多 40 个文件的结构大纲（公平配额） | 快速建立多模块心智模型 |
+| | `project_bootstrap` | 汇总目录、Git 状态、脚本和文档摘录。启用 `memory` 后可返回客户端记忆片段 | 接手新项目 |
+| | `load_guard_status` | 返回本地 5 分钟滑动窗口指标与当前水位（`NORMAL`/`WARN`/`COMPACT_REQUIRED`） | 长任务中途核查本地负载状态 |
+| | `load_guard_recover` | 保存本地检查点，`power` 客户端还可重置负载窗口 | 记录任务进度并恢复工作 |
+| | `system_inspect` | 用固定查询获取系统信息 | 核对工具链、进程和端口 |
+| | `run_pipeline` | 顺序调用工具并引用前序结果 | 批量操作前先读取上下文 |
+| `git` (2) | `git_inspect` | 只读查询 `status` / `diff_stat` / `diff` / `log` | 审查当前工作区改动与提交历史 |
 | | `git_action` | 非交互执行 `add` / `commit` / `push` / `pull` / `stash` / `checkout` / `branch` | 安全提交与分支切换 |
-| **执行与诊断 (5)** | `run_shell` | 执行本地 Shell（Win 下 UTF-16LE PowerShell / Unix 下 bash），支持同步与异步、超时杀树 | 执行构建命令与系统排查 |
+| `exec` (6) | `run_shell` | 执行本地 Shell（Win 下 UTF-16LE PowerShell / Unix 下 bash），支持同步与异步、超时杀树 | 执行构建命令与系统排查 |
 | | `run_script` | 通过 UTF-8 临时文件直跑 Node.js（CJS/ESM）或 Python 源码，支持参数与异步 | 运行复杂数据处理或验证脚本 |
 | | `run_checks` | 并发运行最多 6 条校验命令并返回紧凑通过/失败汇总 | 一次跑完语法检查与测试 |
 | | `project_diagnostics` | 自动识别并运行 `tsc --noEmit`、`eslint` 或 `node --check` 汇总报错行 | 改码后静态体检 |
 | | `manage_process` | 查端口监听（`list_ports`）、WMI 脱离拉起后台服务（`start_detached`）、按 PID 终止、安全清理 | 管理本地常驻服务与排查端口占用 |
-| **多 Agent、任务与记忆 (10)** | `dispatch_agent` | 列出/调用本机已启用的 CLI Agent（含 8 大预设 + 自定义）以及本地 `SKILL.md` 技能 | 把重型编码任务委派给 Codex / Claude 等 |
+| | `terminal_session` | 保持 PowerShell、Bash、Python 或 Node 进程 | 分轮调试 |
+| `agents` (9) | `dispatch_agent` | 列出/调用本机已启用的 CLI Agent（含 8 大预设 + 自定义）以及本地 `SKILL.md` 技能 | 把重型编码任务委派给 Codex / Claude 等 |
 | | `dispatch_antigravity` | 异步派活给本机 `agy.exe`，自动处理模型后缀与 `--effort` 冲突、Win10 沙箱回退与代理注入 | 复杂多步本地自动化与重构 |
 | | `dispatch_gemini_cli` | 异步派活给 `@google/gemini-cli`，自动识别 OAuth/API Key 并解包 `.cmd` 直跑 JS 入口 | 仓库文档分析与独立草稿生成 |
 | | `wait_task` | 等待单个或多个（`any`/`all`）异步任务完成，支持增量日志偏移与 `sendInput` | 等待后台构建或 Agent 跑完 |
 | | `get_task_status` | 查询异步任务实时状态与增量标准输出/错误（支持本地日志智能压缩） | 追踪长耗时后台任务 |
 | | `list_tasks` | 按开始时间降序查看近期任务，支持按 `status` / `prefix` / `limit` 过滤 | 总览所有异步任务 |
-| | `cancel_task` | 终止运行中的后台任务并清理其整棵子进程树 | 及时叫停卡死或跑偏任务 |
-| | `local_memory` | 读写/检索本机共享 `MEMORY.md` + `MEMORY.gemini.md`（默认限量读防撑爆上下文） | 跨端跨会话保持项目约定 |
+| | `cancel_task` | 请求终止当前实例中的后台任务，并返回清理状态 | 检查卡住的任务是否已停止 |
 | | `list_antigravity_conversations` | 列出本机 Antigravity 历史会话 ID 与更新时间 | 检索历史会话记录 |
 | | `read_conversation_transcript` | 尾部低内存读取指定 Antigravity 会话最新记录 | 续接中断的上下文 |
-| **浏览器自动化 (2)** | `browser_devtools` | 桥接 `chrome-devtools-mcp` 全量 33 动作（DOM/JS/Console/Network/性能/Lighthouse） | 前端深度调试与自动化测试 |
-| | `browser_cua` | 桥接 `cua-driver` 拟人操控本地浏览器（含文件上传与弹窗处理） | 操作日常已登录网页 |
-| **桌面与视觉自动化 (15)** | `desktop_list_windows` | 枚举桌面顶层窗口，返回 `pid`、`window_id`、标题与坐标尺寸 | 定位目标软件窗口 |
+| `memory` (1) | `local_memory` | 读取、检索或追加客户端私有记忆，使用 `scope: "handoff"` 读写共享记录 | 跨会话保留项目约定 |
+| `desktop` (15) | `desktop_list_windows` | 枚举桌面顶层窗口，返回 `pid`、`window_id`、标题与坐标尺寸 | 定位目标软件窗口 |
 | | `desktop_get_window_state` | 读取目标窗口 UIA 控件树（返回 `element_token`）与可选截图 | 识别桌面应用按钮与输入框 |
 | | `desktop_get_desktop_state` | 捕获主屏完整截图用于视觉定位 | 获取桌面全局画面 |
 | | `desktop_bring_to_front` | 激活并将目标窗口置前 | 切换当前前台焦点窗口 |
 | | `desktop_click` | 按 `element_token` 或像素坐标点击（优先后台静默，不可用时可切前台） | 点击桌面控件或画布坐标 |
+| | `desktop_drag` | 执行按住-拖拽-释放鼠标手势 | 拖拽滑块、画布或界面元素 |
 | | `desktop_type_text` | 向指定控件、窗口坐标或当前焦点窗口输入文本（支持 `literal`） | 自动填表与输入指令 |
 | | `desktop_hotkey` | 发送单键或组合快捷键（如 `ctrl+c`、`alt+f4`） | 触发快捷键与关闭弹窗 |
 | | `desktop_scroll` | 在指定窗口或坐标位置上下左右滚动 | 浏览长列表与文档 |
-| | `desktop_drag` | 执行按住-拖拽-释放鼠标手势 | 拖拽滑块、画布或界面元素 |
 | | `desktop_clipboard` | 读写 Windows 系统剪贴板（支持文本、本地图片路径与文件路径） | 跨软件传递文本或素材 |
 | | `desktop_run_steps` | 单次请求连续执行最多 32 步 GUI 动作并可选末尾观测 UIA 状态 | 降低网络延迟批量执行操作 |
 | | `desktop_window_control` | 扩展控制：改窗体尺寸、启停应用、菜单调用、光标缩放、驱动体检与录制回放 | 精细化窗口与进程操控 |
+| | `vision_inspect` | 将图像或 `crop` 选区交给配置的视觉服务，换算为全图坐标，可选点击 | 定位复杂图形 |
 | | `desktop_ocr_find` | Windows 离线 WinRT OCR（中英文），返回匹配文本精确中心坐标并可选立即点击 | 无 UIA 控件树的文字按钮定位 |
 | | `desktop_find_image` | 本地内联 C# 多尺度 NCC 模板找图，零 Python/OpenCV 依赖，可选立即点击 | 固定图标、红点与自绘按钮定位 |
-| | `vision_inspect` | 本地视觉模型识图并换算真实像素坐标，支持 `crop` 区域裁剪与可选自动点击 | 识别花体字、复杂图形或游戏界面 |
+| `browser` (3) | `browser_devtools` | 桥接 `chrome-devtools-mcp` 全量 33 动作（DOM/JS/Console/Network/性能/Lighthouse） | 前端深度调试与自动化测试 |
+| | `browser_cua` | 桥接 `cua-driver` 拟人操控本地浏览器（含文件上传与弹窗处理） | 操作日常已登录网页 |
+| | `browser_ask_user` | 提示用户手动处理登录或验证码 | 等待用户确认 |
 
 ---
 
@@ -258,15 +249,17 @@ flowchart LR
 | **`WARN`（软预警）** | 窗口内调用 ≥ `12` 次，或输入 ≥ `96,000` 字符，或响应 ≥ `80,000` 字符，或写入 ≥ `48,000` 字节，或单次耗时 ≥ `45s` | 工具正常执行，在响应末尾附加阶段性汇总提醒 |
 | **`COMPACT_REQUIRED`（硬暂停）** | 窗口内调用 ≥ `16` 次，或输入 ≥ `160,000` 字符，或响应 ≥ `110,000` 字符，或写入 ≥ `96,000` 字节，或窗口持续 ≥ `600s` | 拦截后续会继续膨胀上下文的工具调用，仅放行 `load_guard_status` 与 `load_guard_recover` |
 
-**标准恢复流程**：触发硬暂停后，调用 `load_guard_recover(action="checkpoint_and_reset", summary="当前进展摘要")`，系统会将当前进展与近期调用快照写入 `context_checkpoints/` 并清空本地窗口，同时不会删除或篡改云端对话历史。
+触发硬暂停后，`power` 客户端可调用 `load_guard_recover(action="checkpoint_and_reset", summary="当前进展摘要")`，将当前进展与近期调用快照写入 `context_checkpoints/` 并清空本实例的共享窗口。`standard` 只能用 `action="checkpoint"` 保存检查点。只读或暂停写入时可查询 `load_guard_status`，恢复操作会被拒绝。受限客户端可等待窗口过期或由有权限的客户端恢复。云端对话历史保持不变。
 
 ---
 
 ## 快速开始（3 分钟跑通）
 
+先按操作系统运行安装脚本，再选择连接方式。Gemini 远程接入需要公网 HTTPS 地址。本地编辑器使用 `--stdio` 时，跳过守护进程和隧道启动步骤，直接配置 MCP 客户端。
+
 ### 前置环境
 
-- **必需**：[Node.js 20+](https://nodejs.org/)（支持 Windows / macOS / Linux）
+- 安装 [Node.js 20+](https://nodejs.org/)。下方示例使用 Git 克隆仓库，适用于 Windows、macOS 和 Linux。
 - **公网穿透（远程接入 Gemini Web/Desktop 时二选一）**：
   - [Tailscale](https://tailscale.com/)（推荐，使用 `--tailscale` 获得免费永久 `*.ts.net` HTTPS，无需购买域名）
   - 或 `cloudflared`（放入 `core/bin/cloudflared.exe` 或加入 `PATH`，支持临时快速隧道与自有域名命名隧道）
@@ -279,22 +272,24 @@ flowchart LR
 
 ### 方式一：Windows 一键安装（推荐，自动生成桌面运维 `.cmd`）
 
+请将 `D:\projects` 替换为允许 Hub 访问的项目目录。
+
 ```powershell
 git clone https://github.com/whishi47/gemini-pilot-hub.git
 cd gemini-pilot-hub
 
 # 一键安装依赖、生成强随机 core/config.json、扫描本机 CLI 智能体
 # 并默认在当前用户桌面自动生成运维快捷入口「Gemini Pilot Hub.cmd」
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup.ps1 -AllowedRoots @("D:\projects")
+powershell -NoProfile -File scripts\setup.ps1 -AllowedRoots "D:\projects"
 
 # 如需同时注册开机交互式自启任务（GeminiPilotDaemon，运行在真实桌面 WinSta0\Default），追加 -RegisterTask：
-# powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup.ps1 -AllowedRoots @("D:\projects") -RegisterTask
+# powershell -NoProfile -File scripts\setup.ps1 -AllowedRoots "D:\projects" -RegisterTask
 
 # 如需在安装时启用已检测到的本地 Agent（例如 codex 与 claude）：
-# powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup.ps1 -ScanAgents -EnableAgents codex,claude
+# powershell -NoProfile -File scripts\setup.ps1 -ScanAgents -EnableAgents codex,claude
 
 # 如不希望在桌面创建快捷 .cmd，可追加 -NoDesktopShortcut：
-# powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup.ps1 -NoDesktopShortcut
+# powershell -NoProfile -File scripts\setup.ps1 -NoDesktopShortcut
 ```
 
 启动服务（任选一种模式）：
@@ -555,7 +550,7 @@ npm run doctor
 
 ## 更新日志
 
-当前本地候选版本为 **v2.0.0**，完整记录请查看 [`CHANGELOG.md`](./CHANGELOG.md)。
+当前本地候选版本为 **v1.2.0**，完整记录请查看 [`CHANGELOG.md`](./CHANGELOG.md)。
 
 ---
 

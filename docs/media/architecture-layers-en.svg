@@ -1,0 +1,202 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 760" width="1280" height="760" role="img" aria-label="Gemini Pilot Hub Five-Layer End-to-End Architecture">
+  <defs>
+    <linearGradient id="bgGradEn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#eef2ff"/>
+    </linearGradient>
+    <linearGradient id="tealGradEn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d9488"/>
+      <stop offset="100%" stop-color="#0f766e"/>
+    </linearGradient>
+    <linearGradient id="blueGradEn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="indigoGradEn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#4338ca"/>
+    </linearGradient>
+    <linearGradient id="violetGradEn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#6d28d9"/>
+    </linearGradient>
+    <filter id="cardShadowEn" x="-4%" y="-6%" width="108%" height="116%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arrowBlueEn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3b82f6"/>
+    </marker>
+    <marker id="arrowSlateEn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <style>
+    .title { font: 700 28px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #0f172a; }
+    .subtitle { font: 400 14px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #475569; }
+    .layer-tag { font: 700 12px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #334155; letter-spacing: 0.4px; }
+    .layer-meta { font: 500 11px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #64748b; }
+    .card-title { font: 700 13.5px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #0f172a; }
+    .card-sub { font: 400 11.5px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #475569; }
+    .card-title-w { font: 700 13.5px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #ffffff; }
+    .card-sub-w { font: 400 11.5px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #e2e8f0; }
+    .pill-text { font: 600 12px "Segoe UI", system-ui, -apple-system, sans-serif; fill: #1e293b; }
+  </style>
+
+  <rect width="1280" height="760" rx="18" fill="url(#bgGradEn)"/>
+
+  <text x="36" y="48" class="title">Gemini Pilot Hub — Five-Layer Architecture</text>
+  <text x="36" y="72" class="subtitle">From Cloud AI &amp; Local IDE Clients to 54 Modular Tools &amp; Multi-Agent Orchestration · Cross-Platform Quota Panel · Windows PyQt6 HUD</text>
+
+  <!-- LAYER 1 -->
+  <rect x="36" y="96" width="930" height="102" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" filter="url(#cardShadowEn)"/>
+  <text x="54" y="118" class="layer-tag">LAYER 1 · CLIENT TERMINALS</text>
+  <text x="720" y="118" class="layer-meta">Cloud Chat &amp; Local IDE MCP Clients</text>
+
+  <rect x="54" y="130" width="206" height="54" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1"/>
+  <text x="68" y="152" class="card-title">Gemini Web</text>
+  <text x="68" y="170" class="card-sub">gemini.google.com Custom Apps</text>
+
+  <rect x="274" y="130" width="206" height="54" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1"/>
+  <text x="288" y="152" class="card-title">Gemini Desktop</text>
+  <text x="288" y="170" class="card-sub">Official Windows App + HUD Dock</text>
+
+  <rect x="494" y="130" width="196" height="54" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1"/>
+  <text x="508" y="152" class="card-title">Mobile Gemini</text>
+  <text x="508" y="170" class="card-sub">Continue App / Mobile Web</text>
+
+  <rect x="704" y="130" width="244" height="54" rx="10" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1"/>
+  <text x="718" y="152" class="card-title">Claude / Cursor / VS Code</text>
+  <text x="718" y="170" class="card-sub">Standard --stdio Local Pipe</text>
+
+  <line x1="500" y1="198" x2="500" y2="218" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrowBlueEn)"/>
+
+  <!-- LAYER 2 -->
+  <rect x="36" y="222" width="930" height="100" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" filter="url(#cardShadowEn)"/>
+  <text x="54" y="244" class="layer-tag">LAYER 2 · TRANSPORT &amp; TUNNEL (core/daemon-tunnel.mjs)</text>
+
+  <rect x="54" y="256" width="290" height="52" rx="10" fill="#ecfeff" stroke="#67e8f9" stroke-width="1"/>
+  <text x="68" y="278" class="card-title">Tailscale Funnel (*.ts.net)</text>
+  <text x="68" y="296" class="card-sub">Public HTTPS via Funnel</text>
+
+  <rect x="358" y="256" width="290" height="52" rx="10" fill="#ecfeff" stroke="#67e8f9" stroke-width="1"/>
+  <text x="372" y="278" class="card-title">Cloudflare Tunnel</text>
+  <text x="372" y="296" class="card-sub">Named Custom Domain / Quick URL</text>
+
+  <rect x="662" y="256" width="286" height="52" rx="10" fill="#f0fdfa" stroke="#5eead4" stroke-width="1"/>
+  <text x="676" y="278" class="card-title">Local HTTP / stdio Pipe</text>
+  <text x="676" y="296" class="card-sub">127.0.0.1:28790 or Zero-Port stdio</text>
+
+  <line x1="500" y1="322" x2="500" y2="342" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrowBlueEn)"/>
+
+  <!-- LAYER 3 -->
+  <rect x="36" y="346" width="930" height="114" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" filter="url(#cardShadowEn)"/>
+  <text x="54" y="368" class="layer-tag">LAYER 3 · GATEWAY, AUTH &amp; SECURITY GOVERNANCE</text>
+
+  <rect x="54" y="380" width="212" height="66" rx="10" fill="url(#tealGradEn)"/>
+  <text x="68" y="403" class="card-title-w">HTTP / stdio Gateway</text>
+  <text x="68" y="421" class="card-sub-w">core/server/http-entry.mjs</text>
+  <text x="68" y="437" class="card-sub-w">Streamable HTTP · 2s Hot Reload</text>
+
+  <rect x="280" y="380" width="214" height="66" rx="10" fill="url(#blueGradEn)"/>
+  <text x="294" y="403" class="card-title-w">Dual Auth &amp; Throttle</text>
+  <text x="294" y="421" class="card-sub-w">core/oauth2.mjs</text>
+  <text x="294" y="437" class="card-sub-w">OAuth 2.1 + PKCE + PIN / SecretPath</text>
+
+  <rect x="508" y="380" width="214" height="66" rx="10" fill="url(#indigoGradEn)"/>
+  <text x="522" y="403" class="card-title-w">Secret Shield &amp; PathPolicy</text>
+  <text x="522" y="421" class="card-sub-w">core/security.mjs</text>
+  <text x="522" y="437" class="card-sub-w">Masking · AllowedRoots · Audit</text>
+
+  <rect x="736" y="380" width="212" height="66" rx="10" fill="url(#violetGradEn)"/>
+  <text x="750" y="403" class="card-title-w">5-Min Rate Guard</text>
+  <text x="750" y="421" class="card-sub-w">core/rate-guard.mjs</text>
+  <text x="750" y="437" class="card-sub-w">Sliding Window Gate &amp; Checkpoints</text>
+
+  <line x1="500" y1="460" x2="500" y2="480" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrowBlueEn)"/>
+
+  <!-- LAYER 4 -->
+  <rect x="36" y="484" width="930" height="108" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" filter="url(#cardShadowEn)"/>
+  <text x="54" y="506" class="layer-tag">LAYER 4 · MODULAR TOOL CORE (54 ANNOTATED TOOLS · core/tools/* &amp; core/runtime/*)</text>
+
+  <rect x="54" y="518" width="212" height="60" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="68" y="540" class="card-title">Core tools (18)</text>
+  <text x="68" y="558" class="card-sub">Files · Search · Batch · Load</text>
+
+  <rect x="280" y="518" width="214" height="60" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="294" y="540" class="card-title">Execution (6) + Git (2)</text>
+  <text x="294" y="558" class="card-sub">UTF-16LE · Native JS/Py · Checks</text>
+
+  <rect x="508" y="518" width="214" height="60" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="522" y="540" class="card-title">Browser tools (3)</text>
+  <text x="522" y="558" class="card-sub">DevTools · CUA · Handoff</text>
+
+  <rect x="736" y="518" width="212" height="60" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="750" y="540" class="card-title">Desktop and vision (15)</text>
+  <text x="750" y="558" class="card-sub">WinRT OCR · C# NCC · Vision</text>
+
+  <line x1="500" y1="592" x2="500" y2="612" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrowBlueEn)"/>
+
+  <!-- LAYER 5 -->
+  <rect x="36" y="616" width="930" height="106" rx="14" fill="#ffffff" stroke="#a5b4fc" stroke-width="1.4" filter="url(#cardShadowEn)"/>
+  <text x="54" y="638" class="layer-tag">LAYER 5 · MULTI-AGENT ORCHESTRATION &amp; LOCAL EXECUTION (10 Dispatch / Task / Memory Tools)</text>
+
+  <rect x="54" y="652" width="124" height="52" rx="10" fill="#eef2ff" stroke="#818cf8"/>
+  <text x="116" y="676" text-anchor="middle" class="pill-text">Codex CLI</text>
+  <text x="116" y="693" text-anchor="middle" class="card-sub">codex exec</text>
+
+  <rect x="190" y="652" width="132" height="52" rx="10" fill="#fdf2f8" stroke="#f472b6"/>
+  <text x="256" y="676" text-anchor="middle" class="pill-text">Claude Code</text>
+  <text x="256" y="693" text-anchor="middle" class="card-sub">claude -p</text>
+
+  <rect x="334" y="652" width="132" height="52" rx="10" fill="#ecfdf5" stroke="#34d399"/>
+  <text x="400" y="676" text-anchor="middle" class="pill-text">WorkBuddy</text>
+  <text x="400" y="693" text-anchor="middle" class="card-sub">Custom CLI Spec</text>
+
+  <rect x="478" y="652" width="132" height="52" rx="10" fill="#eff6ff" stroke="#60a5fa"/>
+  <text x="544" y="676" text-anchor="middle" class="pill-text">Antigravity</text>
+  <text x="544" y="693" text-anchor="middle" class="card-sub">agy.exe Async</text>
+
+  <rect x="622" y="652" width="130" height="52" rx="10" fill="#fefce8" stroke="#facc15"/>
+  <text x="687" y="676" text-anchor="middle" class="pill-text">Gemini CLI</text>
+  <text x="687" y="693" text-anchor="middle" class="card-sub">OAuth / API Key</text>
+
+  <rect x="764" y="652" width="184" height="52" rx="10" fill="#f5f3ff" stroke="#a78bfa"/>
+  <text x="856" y="676" text-anchor="middle" class="pill-text">Cline / OpenCode / Aider</text>
+  <text x="856" y="693" text-anchor="middle" class="card-sub">DSH · Custom CLIs</text>
+
+  <!-- RIGHT SIDEBAR -->
+  <rect x="996" y="96" width="248" height="626" rx="16" fill="#ffffff" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="6 4" filter="url(#cardShadowEn)"/>
+  <text x="1016" y="124" class="layer-tag">WINDOWS COMPANION SUITE</text>
+  <text x="1016" y="144" class="card-sub">hud/widget.py (PyQt6 + Edge)</text>
+
+  <rect x="1016" y="164" width="208" height="126" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="1032" y="190" class="card-title">Real Quota Sync (5h / 7d)</text>
+  <text x="1032" y="210" class="card-sub">Headless system Edge polling</text>
+  <text x="1032" y="228" class="card-sub">gemini.google.com/usage</text>
+  <rect x="1032" y="244" width="176" height="12" rx="6" fill="#e2e8f0"/>
+  <rect x="1032" y="244" width="144" height="12" rx="6" fill="#10b981"/>
+  <text x="1032" y="274" class="card-sub">Example · 82% remaining</text>
+
+  <rect x="1016" y="310" width="208" height="132" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="1032" y="336" class="card-title">Atomic Vault Switcher</text>
+  <text x="1032" y="358" class="card-sub">Same-volume vault:</text>
+  <text x="1032" y="378" class="card-sub">%APPDATA%\Gemini-Pilot-Vault</text>
+  <text x="1032" y="398" class="card-sub">Millisecond rename + relaunch</text>
+  <text x="1032" y="420" class="card-sub">Isolated per-account sessions</text>
+
+  <rect x="1016" y="462" width="208" height="110" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="1032" y="488" class="card-title">High-DPI Top Docking</text>
+  <text x="1032" y="510" class="card-sub">250ms DWM frame tracking</text>
+  <text x="1032" y="530" class="card-sub">Compact bar &amp; Always-on-Top</text>
+  <text x="1032" y="550" class="card-sub">Managed silently by daemon.mjs</text>
+
+  <rect x="1016" y="592" width="208" height="110" rx="12" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="1032" y="618" class="card-title">Desktop Ops Panel</text>
+  <text x="1032" y="640" class="card-sub">Gemini Pilot Hub.cmd</text>
+  <text x="1032" y="660" class="card-sub">Status · Restart · URL · HUD · PIN</text>
+  <text x="1032" y="680" class="card-sub">Zero Web Admin UI Surface</text>
+
+  <path d="M 996 156 L 972 156" stroke="#64748b" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrowSlateEn)"/>
+  <path d="M 996 410 L 972 410" stroke="#64748b" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrowSlateEn)"/>
+</svg>

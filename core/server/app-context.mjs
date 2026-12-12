@@ -54,7 +54,7 @@ const SPILL_DIR = path.join(TMP_CAPTURES_DIR, "spills");
 for (const dir of [DATA_DIR, TASKS_DIR, TMP_CAPTURES_DIR, CHECKPOINT_DIR, FILE_CHECKPOINT_DIR]) {
   fs.mkdirSync(dir, { recursive: true });
 }
-setupPatchBackupTarget(path.join(DATA_DIR, "edit_backups"));
+setupPatchBackupTarget(path.join(DATA_DIR, "edit_backups"), currentFileOwner);
 
 const configManager = new ConfigManager({
   configPath: CONFIG_PATH,
@@ -74,8 +74,16 @@ const auditLogger = startAuditTrail({
   dataDir: DATA_DIR,
   getSecretShieldEnabled: () => config.secretShield !== false
 });
-const fileReceipts = startReceiptLedger({ dataDir: DATA_DIR });
 const mcpCallContext = new AsyncLocalStorage();
+/** 使用服务端绑定的身份隔离回执、备份与检查点，未标记的旧数据仅留给本机默认入口。 */
+function currentFileOwner() {
+  const active = mcpCallContext.getStore();
+  const principal = active?.clientId ? `client:${active.clientId}` : active?.principal;
+  // 保留本地 stdio 历史备份的可恢复性，网络调用始终独立。
+  if (!principal || principal === "stdio") { return ""; }
+  return crypto.createHash("sha256").update(principal).digest("hex");
+}
+const fileReceipts = startReceiptLedger({ dataDir: DATA_DIR, currentOwner: currentFileOwner });
 const oauth2 = startOAuthGate({
   dataDir: DATA_DIR,
   getConfig: () => config,
@@ -107,7 +115,7 @@ const taskRegistry = new TaskRegistry({
   spillDir: SPILL_DIR,
   getMaxOutputChars: () => config.maxOutputChars || 32000
 });
-const fileCheckpointStore = createCheckpointStore({ directory: FILE_CHECKPOINT_DIR });
+const fileCheckpointStore = createCheckpointStore({ directory: FILE_CHECKPOINT_DIR, currentOwner: currentFileOwner });
 
 function recordAudit(tool, detail, meta = {}) {
   const active = mcpCallContext.getStore();

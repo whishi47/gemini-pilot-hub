@@ -169,7 +169,8 @@ test("security/rate-guard: 图片落盘工具遵守只读策略并计入写入�
   const blocked = checkToolPolicy("save_image_asset", {}, { readOnlyMode: true, disableShell: false });
   assert.equal(blocked.allowed, false);
   assert.equal(isWriteTool("save_image_asset", {}), true);
-  assert.equal(measureWriteBytes("save_image_asset", { source: "data:image/png;base64,abc" }), Buffer.byteLength("data:image/png;base64,abc", "utf8"));
+  // 来源长度不代表实际保存大小，最终写入量由工具成功回执确定。
+  assert.equal(measureWriteBytes("save_image_asset", { source: "data:image/png;base64,abc" }), 0);
 });
 
 test("oauth2: PIN 格式、轮换与非法授权请求拦截", async () => {

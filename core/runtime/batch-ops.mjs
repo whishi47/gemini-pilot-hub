@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
-import { runCapturedCommand, archiveOriginalText, atomicWriteFilePreserveMode, locateTrimmedBlock, alignIndentation, guessNearestLine } from "./fs-ops.mjs";
+import { runCapturedCommand, archiveOriginalText, atomicWriteFilePreserveMode, locateTrimmedBlock, alignIndentation, guessNearestLine, withFileLocks } from "./fs-ops.mjs";
 import { buildCodeSkeleton, locatePaths, ripgrepScan, scanTextMatches } from "./search-ops.mjs";
 import { accessSharedMemory } from "./memory-vision.mjs";
 
@@ -154,7 +154,7 @@ class BatchPatchPlanner {
           if (!fs.readFileSync(state.filePath).equals(state.original)) {
             throw new Error("写入前 SHA-256 冲突，文件已被其他操作修改");
           }
-          atomicWriteFilePreserveMode(state.filePath, output, state.originalMode);
+          atomicWriteFilePreserveMode(state.filePath, output, state.originalMode, state.original);
           written.push({ filePath: state.filePath, original: state.original, originalMode: state.originalMode, output });
         }
         summaries.push({
@@ -179,7 +179,7 @@ class BatchPatchPlanner {
           if (!rollbackOnFail) { continue; }
           // 文件写入后又被外部操作更新时保留其最新内容。
           if (!fs.readFileSync(item.filePath).equals(item.output)) { throw new Error("自动回滚冲突"); }
-          atomicWriteFilePreserveMode(item.filePath, item.original, item.originalMode);
+          atomicWriteFilePreserveMode(item.filePath, item.original, item.originalMode, item.output);
           restored++;
         } catch (rbErr) {
           failedRollbacks.push(`${item.filePath}: ${rbErr?.message || rbErr}`);
@@ -298,10 +298,11 @@ class SnapshotBuilder {
     }
 
     let memoryHits = [];
-    try {
+    // 只有网关明确提供了已授权路径才读记忆，禁止回退到默认共享文件。
+    if (memoryPath) {
       const memory = accessSharedMemory({ action: "search", query: projectName, memoryPath, sidecarPath });
       memoryHits = (memory.matches || []).slice(0, 15);
-    } catch {}
+    }
 
     const snapshot = { projectDir, projectName, topLevel, git, packageJson: pkg, docs, memoryHits };
     if (JSON.stringify(snapshot).length > maxChars) {
@@ -354,7 +355,9 @@ export function readManyFiles(items, resolveAllowedPath, { maxTotalChars = 16000
 export function patchManyFiles(edits, resolveAllowedPath, { dryRun = false, rollbackOnFail = true, checkpointStore = null } = {}) {
   const planner = new BatchPatchPlanner(resolveAllowedPath);
   planner.plan(edits);
-  return planner.commit(dryRun, { rollbackOnFail, checkpointStore });
+  const commit = () => planner.commit(dryRun, { rollbackOnFail, checkpointStore });
+  // 预览不创建锁文件，实际提交统一持有全部目标锁，外部校验命令在解锁后执行。
+  return dryRun ? commit() : withFileLocks([...planner.states.values()].map(state => state.filePath), commit);
 }
 
 export function outlineManyFiles(filePaths, resolveAllowedPath, { maxItemsPerFile = 60, maxTotalChars = 16000 } = {}) {

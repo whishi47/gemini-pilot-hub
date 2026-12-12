@@ -28,6 +28,7 @@ export function sliceIncrementalTail(tailText, totalWritten, cursorOffset) {
   return { text: safeTail.slice(requested - windowOrigin), nextOffset: total, droppedBeforeTail: false };
 }
 
+/** 维护本机任务句柄和跨进程可读取的状态，只有持有句柄的实例可以确认清理。 */
 export class TaskRegistry {
   constructor({ tasksDir, spillDir, getMaxOutputChars, currentOwner = () => undefined, maxCached = 200 }) {
     this.tasksDir = tasksDir;
@@ -148,6 +149,7 @@ export class TaskRegistry {
     return fixedCount;
   }
 
+  /** 启动受管异步任务，返回持久化记录；超时和取消共用一次进程树清理。 */
   spawnAsync({
     prefix,
     exe,
@@ -215,33 +217,49 @@ export class TaskRegistry {
       }
     };
 
-    this.cancels.set(taskId, async () => {
-      if (watchdog) {
-        clearTimeout(watchdog);
-        watchdog = null;
+    let cleanup = null;
+    const requestCleanup = timedOut => {
+      // 超时与用户取消可能同时到达，禁止第二次向同一进程发送终止请求。
+      if (cleanup) { return cleanup; }
+      // 已自然结束的子进程由 close 事件记录真实退出码，禁止使用旧 PID。
+      if (closed || proc.exitCode !== null || proc.signalCode !== null) {
+        return Promise.resolve({ pid: proc.pid, killed: false });
       }
-      record.status = "cancelled";
-      record.finishedAt = new Date().toISOString();
-      const killed = await killProcessHierarchy(proc.pid, proc, true);
-      record.cleanupConfirmed = killed;
+      record.cleanupPending = true;
       this.persist(record);
-      finalize();
-      return { pid: proc.pid || null, killed };
-    });
+      cleanup = killProcessHierarchy(proc.pid, proc, true).catch(() => false).then(killed => {
+        record.cleanupPending = false;
+        record.cleanupConfirmed = killed;
+        // 得到退出确认后才发布终态，未确认时保留运行状态和重试句柄。
+        if (killed) {
+          record.status = timedOut ? "timeout" : "cancelled";
+          record.finishedAt = new Date().toISOString();
+          this.appendStream(record, "stderr", timedOut ? "\n[Timed out]" : "\n[Cancelled by cancel_task]");
+        } else if (proc.exitCode !== null || proc.signalCode !== null) {
+          // 主进程已结束但无法确认整棵进程树，不能继续使用旧句柄。
+          record.status = "failed";
+          record.finishedAt = new Date().toISOString();
+        } else {
+          this.appendStream(record, "stderr", "\n[Process cleanup not confirmed; retry available]");
+        }
+        this.persist(record);
+        // 仅终态释放资源，存活的任务仍可接受取消请求。
+        if (record.status !== "running") { finalize(); }
+        return { pid: proc.pid || null, killed };
+      }).finally(() => { cleanup = null; });
+      return cleanup;
+    };
+    this.cancels.set(taskId, () => requestCleanup(false));
 
     if (timeoutMs > 0) {
       watchdog = setTimeout(() => {
         watchdog = null;
         if (record.status !== "running") return;
-        record.status = "timeout";
         record.timedOut = true;
-        record.finishedAt = new Date().toISOString();
         this.appendStream(record, "stderr", `\n[Timed out after ${Math.round(timeoutMs / 1000)}s; terminating process tree]`);
-        this.persist(record);
-        killProcessHierarchy(proc.pid, proc, true).then((killed) => {
-          record.cleanupConfirmed = killed;
-          this.persist(record);
-        }).finally(finalize);
+        void requestCleanup(true).catch(() => {
+          this.appendStream(record, "stderr", "\n[Task cleanup status could not be persisted]");
+        });
       }, timeoutMs);
       watchdog.unref?.();
     }
@@ -250,6 +268,11 @@ export class TaskRegistry {
     proc.stderr.setEncoding("utf8").on("data", (text) => this.appendStream(record, "stderr", text));
 
     proc.on("error", (err) => {
+      // 终止信号发送失败也会触发 error，此时不得按启动失败释放仍存活的进程。
+      if (cleanup) {
+        this.appendStream(record, "stderr", "\n[Process cleanup error]");
+        return;
+      }
       if (record.status === "running") {
         record.status = "failed";
         record.finishedAt = new Date().toISOString();
@@ -261,6 +284,8 @@ export class TaskRegistry {
 
     proc.on("close", (code) => {
       if (record.exitCode === null) record.exitCode = code;
+      // close 可能早于进程树退出确认；清理期间由统一回调发布最终状态。
+      if (cleanup) { return; }
       if (record.status === "running") {
         record.status = code === 0 ? "done" : "failed";
         record.finishedAt = new Date().toISOString();

@@ -80,12 +80,12 @@ export function measureWriteBytes(toolName, args = {}) {
     return (Array.isArray(args.edits) ? args.edits : []).reduce((sum, edit) => sum + bytes(edit?.replacement), 0);
   }
   if (toolName === "local_memory" && args.action === "append") return bytes(args.entry);
-  if (toolName === "save_image_asset") return bytes(args.source);
+  // 图片在保存成功后按实际字节回填，来源路径、URL 和 Base64 已计入输入量。
   return 0;
 }
 
 export function isWriteTool(toolName, args = {}) {
-  if (toolName === "fs_manage") return ["move", "copy", "delete", "mkdir", "restore_backup"].includes(args.action);
+  if (toolName === "fs_manage") return ["move", "copy", "delete", "mkdir", "restore_backup", "restore_checkpoint"].includes(args.action);
   if (toolName === "git_action") return ["add", "commit", "push", "pull", "stash", "checkout", "branch"].includes(args.action);
   if (toolName === "batch_edit") return args.dryRun !== true;
   if (toolName === "local_memory") return args.action === "append";

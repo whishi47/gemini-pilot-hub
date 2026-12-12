@@ -6,7 +6,7 @@ import { defineTool, replyError, replyJson, replyText } from "./toolkit.mjs";
 export function registerAgentTools(server) {
   const ctx = getAppContext();
   const {
-    fs, path, z, discoverProxyEndpoint, condenseLogText, accessSharedMemory, TASKS_DIR, BRAIN_DIR, runCapturedCommand, DEFAULT_WORKSPACE, recordAudit, resolveAllowedPath, readTrailingLines, tasks, taskProcesses, activeTaskCancels, isKnownTaskId, storeTask, reapStaleTask, fetchTask, terminateProcessTree, canUseWindowsSandbox, readCurrentConfig, mergeEnvironmentPath, resolveShimTarget, assembleAgentRegistry, collectSkillCatalog, expandAgentArguments, dispatchAntigravityJob, dispatchGeminiCliJob, appendJobOutput, sliceNewOutput, startAsyncJob
+    fs, path, z, discoverProxyEndpoint, condenseLogText, accessSharedMemory, TASKS_DIR, BRAIN_DIR, runCapturedCommand, DEFAULT_WORKSPACE, recordAudit, resolveAllowedPath, readTrailingLines, tasks, taskProcesses, activeTaskCancels, isKnownTaskId, reapStaleTask, fetchTask, canUseWindowsSandbox, readCurrentConfig, mergeEnvironmentPath, resolveShimTarget, assembleAgentRegistry, collectSkillCatalog, expandAgentArguments, dispatchAntigravityJob, dispatchGeminiCliJob, sliceNewOutput, startAsyncJob
   } = ctx;
   const config = ctx.configProxy;
   const updateState = ctx.updateStateProxy;
@@ -299,6 +299,8 @@ export function registerAgentTools(server) {
               startedAt: task.startedAt,
               finishedAt: task.finishedAt,
               exitCode: task.exitCode,
+              cleanupPending: task.cleanupPending,
+              cleanupConfirmed: task.cleanupConfirmed,
               nextStdoutOffset: outSlice.nextOffset,
               nextStderrOffset: errSlice.nextOffset,
               compacted: Boolean(outCompact.compacted || errCompact.compacted),
@@ -378,36 +380,28 @@ export function registerAgentTools(server) {
           return replyJson({ ok: true, id: task.id, status: task.status, note: "Task is not running." });
         }
   
-        const child = taskProcesses.get(taskId);
-        const customCancel = activeTaskCancels.get(taskId);
-        let pid = child?.pid || task.pid || null;
-        task.status = "cancelled";
-        task.finishedAt = new Date().toISOString();
-        appendJobOutput(task, "stderr", "\n[Cancelled by cancel_task]");
-        storeTask(task);
-        taskProcesses.delete(taskId);
-        activeTaskCancels.delete(taskId);
-  
-        let killed = false;
-        if (typeof customCancel === "function") {
-          try {
-            const res = await customCancel();
-            if (res?.pid) pid = res.pid;
-            killed = Boolean(res?.killed);
-          } catch {}
-        } else if (child?.pid) {
-          killed = await terminateProcessTree(child.pid, child);
+        const cancel = activeTaskCancels.get(taskId);
+        const failure = (code, message) => {
+          const error = {ok:false, id:taskId, status:fetchTask(taskId)?.status || "unknown", killed:false, code, message};
+          return {...replyJson(error), isError:true, structuredContent:{ok:false, status:409, code, message}};
+        };
+        // 磁盘记录只可用于查询，不能凭历史 PID 终止其他实例的进程。
+        if (typeof cancel !== "function") {
+          return failure("NOT_OWNER", "当前实例没有任务控制权，请通过创建任务的实例取消");
         }
-        // 清理过程中任务可能自行结束，以持久化终态为准。
+        let result;
+        try {
+          result = await cancel();
+        } catch {
+          // 保留控制句柄，调用方可再次检查和取消。
+          return failure("CLEANUP_FAILED", "任务清理异常，未确认退出，请重试");
+        }
         const finalTask = fetchTask(taskId);
-        return replyJson({
-              ok: Boolean(finalTask) && finalTask.status !== "running",
-              id: task.id,
-              pid,
-              status: finalTask?.status || "unknown",
-              killed,
-              ...(killed || child?.pid || customCancel ? {} : { note: "Process handle not owned by current hub instance (skipped PID kill to avoid killing a reused PID)." })
-            });
+        // 同时要求进程退出确认与持久化终态，避免重读刚写入的假成功状态。
+        if (!result?.killed || finalTask?.status !== "cancelled") {
+          return failure("CLEANUP_FAILED", "任务取消未确认，请检查最新状态后重试");
+        }
+        return replyJson({ok:true, id:taskId, pid:result.pid, status:finalTask.status, killed:true});
       }
   });
 

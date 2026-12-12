@@ -63,8 +63,10 @@ class DirectoryWalker {
   }
 }
 
+/** 回退检索以调用者选定的行或文件为计数单位，额外一条只用于判断截断。 */
 class TextScanner {
-  constructor({ query, isRegex, caseSensitive, contextLines, maxResults, maxFiles }) {
+  constructor({ query, isRegex, caseSensitive, contextLines, maxResults, maxFiles, filesOnly }) {
+    this.filesOnly = filesOnly;
     this.contextLines = Math.max(0, Math.min(5, Number(contextLines) || 0));
     this.maxResults = maxResults;
     this.maxFiles = maxFiles;
@@ -89,6 +91,11 @@ class TextScanner {
     } catch { return; }
     if (content.includes("\0")) return;
     const lines = content.split(/\r?\n/);
+    // 一个文件只占一个名额，命中第一行后无需扫描上下文。
+    if (this.filesOnly) {
+      if (lines.some(line => this.regex.test(line))) { this.matches.push(relative); }
+      return;
+    }
     const hits = [];
     lines.forEach((line, index) => { if (this.regex.test(line)) hits.push(index); });
     if (!hits.length) return;
@@ -261,7 +268,7 @@ export function locatePaths({ rootDir, pattern = "*", maxResults = 100, excludeD
 export function scanTextMatches({ rootDir, query, isRegex = false, caseSensitive = false, fileGlob = "*", maxResults = 80, excludeDirs = [], contextLines = 0, filesOnly = false, maxFilesScanned = 8000, maxScanMs = 15000, resolveAllowedPath }) {
   if (!fs.existsSync(rootDir)) throw new Error(`目录不存在：${rootDir}`);
   if (typeof query !== "string" || !query) throw new Error("query 必须是非空字符串。");
-  const scanner = new TextScanner({ query, isRegex, caseSensitive, contextLines, maxResults: maxResults + 1, maxFiles: maxFilesScanned });
+  const scanner = new TextScanner({ query, isRegex, caseSensitive, contextLines, filesOnly, maxResults: maxResults + 1, maxFiles: maxFilesScanned });
   const matcher = new GlobMatcher(fileGlob);
   const visit = {
     total: () => scanner.total(),
@@ -284,7 +291,7 @@ export function scanTextMatches({ rootDir, query, isRegex = false, caseSensitive
     filesSearched: scanner.filesSearched,
     truncated: Boolean(reason),
     ...(reason ? { limitReason: reason } : {}),
-    matches: filesOnly ? [...new Set(scanner.matches.map((line) => line.split(":")[0]))] : scanner.matches
+    matches: scanner.matches
   };
 }
 
