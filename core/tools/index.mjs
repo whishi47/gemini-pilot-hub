@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { measureWriteBytes } from "../rate-guard.mjs";
+import { registerSystemTools } from "./system.mjs";
 import { registerTerminalTools } from "./terminal.mjs";
 import { registerPipelineTools } from "./pipeline.mjs";
 import { isToolEnabledForGroups, suggestToolName } from "./tool-groups.mjs";
@@ -90,6 +91,7 @@ export function buildToolServer(ctx, requestContext = {}) {
   registerAgentTools(server);
   registerExecTools(server);
   registerTerminalTools(server);
+  registerSystemTools(server);
   registerPipelineTools(server, {
     isToolAvailable: (name) => available(name) && !["run_pipeline", "load_guard_recover", "mcp_hub"].includes(name),
     invokeInternalTool: (name, args, extra) => server.server._requestHandlers.get("tools/call")(
@@ -104,7 +106,7 @@ export function buildToolServer(ctx, requestContext = {}) {
     "desktop_window_control", "browser_cua"
   ]);
   const READ_ONLY_ANNOTATION_TOOLS = new Set([
-    "list_dir", "read_file", "find_files", "grep_search", "code_outline",
+    "system_inspect", "list_dir", "read_file", "find_files", "grep_search", "code_outline",
     "batch_read", "batch_outline", "batch_search", "project_bootstrap", "git_inspect",
     "list_antigravity_conversations", "read_conversation_transcript",
     "get_task_status", "list_tasks","load_guard_status",

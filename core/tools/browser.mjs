@@ -1,12 +1,13 @@
 // Gemini Pilot Hub - 模块化 MCP 运行时。
 // SPDX-License-Identifier: AGPL-3.0-only
+import { notifyHandoff } from "../runtime/notify.mjs";
 import { getAppContext } from "../server/app-context.mjs";
 import { defineTool, replyError, replyJson, replyText } from "./toolkit.mjs";
 
 export function registerBrowserTools(server) {
   const ctx = getAppContext();
   const {
-    http, path, z, invokeDesktopBridge, invokeBrowserBridge, reattachBrowserBridge, recordAudit, resolveAllowedPath, tasks, isLoopbackHttpUrl, pilotLogger, IS_STDIO_MODE
+    http, path, z, invokeDesktopBridge, invokeBrowserBridge, reattachBrowserBridge, recordAudit, resolveAllowedPath, tasks, isLoopbackHttpUrl, IS_STDIO_MODE
   } = ctx;
   const config = ctx.configProxy;
   const updateState = ctx.updateStateProxy;
@@ -140,15 +141,14 @@ export function registerBrowserTools(server) {
       waitSec: z.number().int().min(0).max(45).optional().default(0)
     },
     run: async ({ reason, instructions, url, waitSec }) => {
-      recordAudit("browser_ask_user", { reason: reason.slice(0, 120), url: url.slice(0, 120), waitSec });
-      if (waitSec > 0) await new Promise((resolve) => setTimeout(resolve, waitSec * 1000));
-      // stdio 客户端通常没有可用桌面通知服务，明确返回人工接管状态供客户端提示。
-      const notified = !IS_STDIO_MODE && config.desktopNotifications !== false;
-      if (notified) pilotLogger?.logEvent("INFO", "browser", `等待人工浏览器操作：${reason.slice(0, 120)}`);
+      const notice = await notifyHandoff(!IS_STDIO_MODE && config.desktopNotifications !== false);
+      recordAudit("browser_ask_user", { waitSec, notificationStatus: notice.notificationStatus });
+      // 通知先送达系统，再为用户预留手动操作时间。
+      if (waitSec > 0) { await new Promise((resolve) => setTimeout(resolve, waitSec * 1000)); }
       return replyJson({
         ok: true,
         handoffRequired: true,
-        notified,
+        ...notice,
         reason,
         instructions: instructions || null,
         url: url || null,
