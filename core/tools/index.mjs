@@ -1,7 +1,9 @@
 // Gemini Pilot Hub - 模块化 MCP 运行时。
 // SPDX-License-Identifier: AGPL-3.0-only
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getAppContext } from "../server/app-context.mjs";
+import { measureWriteBytes } from "../rate-guard.mjs";
+import { registerPipelineTools } from "./pipeline.mjs";
+import { isToolEnabledForGroups, suggestToolName } from "./tool-groups.mjs";
 import { registerDesktopTools } from "./desktop.mjs";
 import { registerGuardTools } from "./guard.mjs";
 import { registerBatchTools } from "./batch.mjs";
@@ -11,6 +13,7 @@ import { registerBrowserTools } from "./browser.mjs";
 import { registerAgentTools } from "./agent.mjs";
 import { registerExecTools } from "./exec.mjs";
 
+/** 组装 MCP 服务。各入口共用动态策略、调用审计和负载计量。 */
 export function buildToolServer(ctx, requestContext = {}) {
   const { fs, recordAudit, renderGateNotice, attachGateNotice, loadGuard, pilotLogger, IS_STDIO_MODE, APP_VERSION, auditLogger, checkToolPolicy, sanitizeToolResponse, mcpCallContext, IS_WIN } = ctx;
   const config = ctx.configProxy;
@@ -21,9 +24,13 @@ export function buildToolServer(ctx, requestContext = {}) {
     version: APP_VERSION
   });
 
+  const registered = new Set();
+  const policy = () => ctx.mergeMonotonicPolicy(config, requestContext.policy);
+  const available = (name) => registered.has(name) && isToolEnabledForGroups(name, policy().enabledToolGroups);
   const rawTool = server.tool.bind(server);
   server.tool = (...args) => {
     const toolName = args[0];
+    registered.add(toolName);
     // MCP SDK 在带 annotations 的工具注册中会把选项对象放在处理函数之后，
     // 不能固定取最后一个参数，否则该工具会绕过统一的负载门阀与日志包装。
     const handlerIdx = args.findLastIndex((item) => typeof item === "function");
@@ -32,11 +39,18 @@ export function buildToolServer(ctx, requestContext = {}) {
       args[handlerIdx] = async (...hArgs) => {
         const t0 = Date.now();
         ctx.sync();
+        const active = mcpCallContext.getStore();
+        // 内部步骤仍由 SDK 校验参数，共享外层调用窗口，仅追加写入字节。
+        if (active?.parentEvent) {
+          active.parentEvent.writeBytes += measureWriteBytes(toolName, hArgs[0]);
+          return origHandler(...hArgs);
+        }
         const guardToken = loadGuard.begin(toolName, hArgs[0] || {});
+        if (active) { active.event = guardToken.event; }
         if (guardToken.blocked) {
           const snapshot = guardToken.snapshot;
           recordAudit("load_guard_block", { tool: toolName, calls: snapshot.calls, inputChars: snapshot.inputChars, responseChars: snapshot.responseChars, writeBytes: snapshot.writeBytes, durationMs: snapshot.durationMs, reasons: snapshot.hardReasons });
-          return { content: [{ type: "text", text: renderGateNotice(snapshot, "hard", { blocked: true, toolName }) }] };
+          return { isError: true, content: [{ type: "text", text: renderGateNotice(snapshot, "hard", { blocked: true, toolName }) }] };
         }
         try {
           const result = await origHandler(...hArgs);
@@ -74,6 +88,12 @@ export function buildToolServer(ctx, requestContext = {}) {
   registerBrowserTools(server);
   registerAgentTools(server);
   registerExecTools(server);
+  registerPipelineTools(server, {
+    isToolAvailable: (name) => available(name) && !["run_pipeline", "load_guard_recover", "mcp_hub"].includes(name),
+    invokeInternalTool: (name, args, extra) => server.server._requestHandlers.get("tools/call")(
+      { method: "tools/call", params: { name, arguments: args } }, extra
+    )
+  });
   const WINDOWS_ONLY_OCR_TOOLS = new Set(["desktop_ocr_find", "desktop_find_image"]);
   const CUA_TOOLS = new Set([
     "desktop_list_windows", "desktop_get_window_state", "desktop_get_desktop_state",
@@ -98,7 +118,9 @@ export function buildToolServer(ctx, requestContext = {}) {
     const origList = handlers?.get("tools/list");
     if (typeof origList === "function") {
       handlers.set("tools/list", async (request, extra) => {
+        ctx.sync();
         const res = await origList(request, extra);
+        res.tools = res.tools.filter((tool) => available(tool.name));
         for (const t of res?.tools || []) {
           if (t?.inputSchema && typeof t.inputSchema === "object") delete t.inputSchema.$schema;
           if (t?.name && !t.annotations) {
@@ -124,6 +146,13 @@ export function buildToolServer(ctx, requestContext = {}) {
           : {};
         const t0 = Date.now();
 
+        // 仅提示当前用户实际可见的工具，避免通过拼写建议泄漏禁用项。
+        if (!available(toolName)) {
+          const hints = suggestToolName(toolName.slice(0, 128), [...registered].filter(available));
+          auditLogger.log("unavailable_tool", {}, { ok: false, principal: requestPrincipal, requestId });
+          return { isError: true, structuredContent: { ok: false, status: 404, code: "TOOL_UNAVAILABLE" },
+            content: [{ type: "text", text: "工具不可用" + (hints.length ? "，可尝试 " + hints.join(", ") : "") }] };
+        }
         if (!IS_WIN && WINDOWS_ONLY_OCR_TOOLS.has(toolName)) {
           const msg = `[平台能力] "${toolName}" uses Windows WinRT OCR / .NET imaging and requires Windows 10/11. All code, search, shell, script, multi-agent dispatch, DevTools browser, OAuth 2.1, and memory tools work natively on ${process.platform}.`;
           auditLogger.log(toolName, { unsupportedPlatform: process.platform }, { ok: false, durationMs: Date.now() - t0, blockedBy: "platform", principal: requestPrincipal });
@@ -135,12 +164,7 @@ export function buildToolServer(ctx, requestContext = {}) {
           return { content: [{ type: "text", text: msg }], isError: true };
         }
 
-        const policyCheck = checkToolPolicy(toolName, toolArgs, {
-          readOnlyMode: Boolean(config.readOnlyMode),
-          disableShell: Boolean(config.disableShell),
-          securityProfile: config.securityProfile,
-          pauseWrites: Boolean(config.pauseWrites)
-        });
+        const policyCheck = checkToolPolicy(toolName, toolArgs, policy());
         if (!policyCheck.allowed) {
           auditLogger.log(toolName, { blocked: policyCheck.reason }, { ok: false, durationMs: Date.now() - t0, blockedBy: "policy", principal: requestPrincipal });
           return {
@@ -150,7 +174,9 @@ export function buildToolServer(ctx, requestContext = {}) {
           };
         }
 
-        const callCtx = { toolName, detail: null, requestId, principal: requestPrincipal };
+        const parent = mcpCallContext.getStore();
+        const parentEvent = parent?.toolName === "run_pipeline" ? parent.event : null;
+        const callCtx = { toolName, detail: null, requestId, principal: requestPrincipal, parentEvent };
         const rawRes = await mcpCallContext.run(callCtx, () => origCall(request, extra));
         const shieldOn = config.secretShield !== false;
         const { result, redactedCount } = sanitizeToolResponse(rawRes, { enabled: shieldOn });
@@ -164,7 +190,15 @@ export function buildToolServer(ctx, requestContext = {}) {
         return result;
       });
     }
-  } catch {}
+    // SDK 内部接口变动时禁止在没有策略包装的情况下启动。
+    if (!origList || !origCall) { throw new Error("MCP SDK 工具接口不兼容"); }
+    server.pilot = {
+      list: () => handlers.get("tools/list")({ method: "tools/list", params: {} }, {}),
+      call: (name, args, signal) => handlers.get("tools/call")({ method: "tools/call", params: { name, arguments: args } }, { signal })
+    };
+  } catch (error) {
+    throw new Error("无法安装 MCP 工具权限校验", { cause: error });
+  }
 
   return server;
 }
