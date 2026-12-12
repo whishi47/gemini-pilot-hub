@@ -33,6 +33,7 @@ function ensureConfigReady(configFile, userHome, localAppData) {
     const initial = {
       host: "127.0.0.1",
       port: 28790,
+      quotaPanelEnabled: true,
       secretPath: `/mcp-${crypto.randomBytes(16).toString("hex")}`,
       bearerToken: crypto.randomBytes(24).toString("hex"),
       requireBearerHeader: false,
@@ -101,6 +102,7 @@ class PilotDaemon {
     this.configFile = path.join(this.dataDir, "config.json");
     this.tunnelCfgPath = path.join(this.dataDir, "tunnel-config.yml");
     this.publicUrlFile = path.join(this.dataDir, "current-public-url.txt");
+    this.publicQuotaUrlFile = path.join(this.dataDir, "current-quota-panel-url.txt");
     this.cfg = ensureConfigReady(this.configFile, this.userHome, this.localAppData);
     this.port = this.cfg.port || 28790;
 
@@ -114,6 +116,7 @@ class PilotDaemon {
       localAppData: this.localAppData,
       tunnelCfgPath: this.tunnelCfgPath,
       publicUrlFile: this.publicUrlFile,
+      publicQuotaUrlFile: this.publicQuotaUrlFile,
       logger: this.logger
     });
 

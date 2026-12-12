@@ -12,9 +12,10 @@ import { registerAgentTools } from "./agent.mjs";
 import { registerExecTools } from "./exec.mjs";
 
 export function buildToolServer(ctx, requestContext = {}) {
-  const { recordAudit, renderGateNotice, attachGateNotice, loadGuard, pilotLogger, IS_STDIO_MODE, APP_VERSION, auditLogger, checkToolPolicy, sanitizeToolResponse, mcpCallContext, IS_WIN } = ctx;
+  const { fs, recordAudit, renderGateNotice, attachGateNotice, loadGuard, pilotLogger, IS_STDIO_MODE, APP_VERSION, auditLogger, checkToolPolicy, sanitizeToolResponse, mcpCallContext, IS_WIN } = ctx;
   const config = ctx.configProxy;
   const requestPrincipal = requestContext.principal || (IS_STDIO_MODE ? "stdio" : "http");
+  const requestId = requestContext.requestId || "";
   const server = new McpServer({
     name: "gemini-pilot-hub",
     version: APP_VERSION
@@ -23,7 +24,9 @@ export function buildToolServer(ctx, requestContext = {}) {
   const rawTool = server.tool.bind(server);
   server.tool = (...args) => {
     const toolName = args[0];
-    const handlerIdx = args.length - 1;
+    // MCP SDK 在带 annotations 的工具注册中会把选项对象放在处理函数之后，
+    // 不能固定取最后一个参数，否则该工具会绕过统一的负载门阀与日志包装。
+    const handlerIdx = args.findLastIndex((item) => typeof item === "function");
     const origHandler = args[handlerIdx];
     if (typeof origHandler === "function") {
       args[handlerIdx] = async (...hArgs) => {
@@ -134,14 +137,20 @@ export function buildToolServer(ctx, requestContext = {}) {
 
         const policyCheck = checkToolPolicy(toolName, toolArgs, {
           readOnlyMode: Boolean(config.readOnlyMode),
-          disableShell: Boolean(config.disableShell)
+          disableShell: Boolean(config.disableShell),
+          securityProfile: config.securityProfile,
+          pauseWrites: Boolean(config.pauseWrites)
         });
         if (!policyCheck.allowed) {
           auditLogger.log(toolName, { blocked: policyCheck.reason }, { ok: false, durationMs: Date.now() - t0, blockedBy: "policy", principal: requestPrincipal });
-          return { content: [{ type: "text", text: policyCheck.reason }], isError: true };
+          return {
+            content: [{ type: "text", text: policyCheck.reason }],
+            structuredContent: { ok: false, code: policyCheck.code || "POLICY_BLOCKED", status: policyCheck.status || 403, tool: toolName, message: policyCheck.reason },
+            isError: true
+          };
         }
 
-        const callCtx = { toolName, detail: null };
+        const callCtx = { toolName, detail: null, requestId, principal: requestPrincipal };
         const rawRes = await mcpCallContext.run(callCtx, () => origCall(request, extra));
         const shieldOn = config.secretShield !== false;
         const { result, redactedCount } = sanitizeToolResponse(rawRes, { enabled: shieldOn });
@@ -149,7 +158,8 @@ export function buildToolServer(ctx, requestContext = {}) {
           ok: !result?.isError,
           durationMs: Date.now() - t0,
           redactedCount,
-          principal: requestPrincipal
+          principal: requestPrincipal,
+          requestId
         });
         return result;
       });

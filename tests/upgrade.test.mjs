@@ -1,0 +1,105 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { checkToolPolicy, isProtectedPath, maskNestedSecrets, maskSecretValues, mergeMonotonicPolicy } from "../core/security.mjs";
+import { isToolEnabledForGroups } from "../core/tools/tool-groups.mjs";
+import { applyTextPatch, setupPatchBackupTarget, createCheckpointStore } from "../core/runtime/fs-ops.mjs";
+import { patchManyFiles } from "../core/runtime/batch-ops.mjs";
+import { locatePaths, scanTextMatches } from "../core/runtime/search-ops.mjs";
+import { extractFileLineSlice } from "../core/server/text-reader.mjs";
+import { TaskRegistry } from "../core/server/task-registry.mjs";
+
+function fixture(t) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pilot-upgrade-"));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    return dir;
+}
+
+test("安全策略只收紧，空交集和未知分组禁止调用", () => {
+    const merged = mergeMonotonicPolicy({ securityProfile: "standard", enabledToolGroups: ["core"] },
+        { securityProfile: "power", enabledToolGroups: ["exec"] });
+    assert.equal(merged.securityProfile, "standard");
+    assert.equal(isToolEnabledForGroups("read_file", merged.enabledToolGroups), false);
+    assert.equal(isToolEnabledForGroups("read_file", ["typo"]), false);
+    for (const tool of ["terminal_session", "mcp_hub", "run_shell", "dispatch_agent"]) {
+        for (const policy of [{ securityProfile: "standard" }, { securityProfile: "invalid" }, { disableShell: true }]) {
+            assert.equal(checkToolPolicy(tool, { action: "run" }, policy).allowed, false, tool);
+        }
+    }
+    assert.equal(checkToolPolicy("save_image_asset", {}, { pauseWrites: true }).status, 423);
+    assert.equal(checkToolPolicy("save_image_asset", {}, { securityProfile: "standard" }).allowed, true);
+    assert.equal(checkToolPolicy("batch_edit", { verify: {} }, { securityProfile: "standard" }).allowed, false);
+});
+
+test("敏感文件旁车、嵌套对象与 YAML 脱敏", t => {
+    const dataDir = fixture(t);
+    assert.ok(isProtectedPath(path.join(dataDir, "config.json.orig"), { dataDir }).blocked);
+    const sample = "ExampleValue123.abc";
+    const nested = { password: sample };
+    assert.ok(!JSON.stringify(maskNestedSecrets({ items: [nested] })).includes(sample));
+    assert.ok(!maskSecretValues("  token: " + sample).text.includes(sample));
+});
+
+test("拒改非法编码与过期摘要，批量检查点先全量验证再恢复", t => {
+    const root = fixture(t);
+    setupPatchBackupTarget(path.join(root, "vault"));
+    const store = createCheckpointStore({ directory: path.join(root, "points") });
+    const filePath = path.join(root, "a.txt");
+    const edit = { filePath, target: "abc", replacement: "new" };
+    for (const bytes of [[255, 254, 65, 0], [0, 1], [193, 192]]) {
+        fs.writeFileSync(filePath, Buffer.from(bytes));
+        assert.throws(() => applyTextPatch(edit));
+        assert.throws(() => patchManyFiles([edit], String));
+    }
+    fs.writeFileSync(filePath, "abc");
+    assert.throws(() => applyTextPatch({ ...edit, expectedSha256: "0".repeat(64) }), /SHA/);
+    const b = path.join(root, "b.txt");
+    fs.writeFileSync(b, "abc");
+    const result = patchManyFiles([edit, { ...edit, filePath: b }], String, { checkpointStore: store });
+    const checkpointId = result.checkpoint.checkpointId;
+    const restore = () => store.restoreCheckpoint({ checkpointId, resolveAllowedPath: String });
+    const meta = path.join(root, "points", checkpointId + ".json");
+    const original = fs.readFileSync(meta);
+    result.checkpoint.files[1].sha256Before = "0".repeat(64);
+    fs.writeFileSync(meta, JSON.stringify(result.checkpoint));
+    assert.throws(restore);
+    assert.equal(fs.readFileSync(filePath, "utf8"), "new");
+    fs.writeFileSync(meta, original);
+    assert.equal(restore().restored.length, 2);
+    assert.equal(fs.readFileSync(b, "utf8"), "abc");
+    // 在 POSIX 文件系统上验证脚本权限与只读位。
+    if (process.platform !== "win32") {
+        for (const mode of [0o444, 0o755]) {
+            fs.chmodSync(filePath, mode);
+            applyTextPatch({ ...edit, verify: true });
+            assert.equal(fs.statSync(filePath).mode & 0o777, mode);
+            fs.chmodSync(filePath, 0o644);
+            fs.writeFileSync(filePath, "abc");
+        }
+    }
+});
+
+test("搜索恰好 N 项不截断，N+1 项才截断，拒绝反向行号", t => {
+    const rootDir = fixture(t);
+    const file = path.join(rootDir, "a.txt");
+    fs.writeFileSync(file, "hit\nhit");
+    fs.writeFileSync(path.join(rootDir, "b.js"), "x");
+    assert.equal(locatePaths({ rootDir, pattern: "*.txt", maxResults: 1 }).truncated, false);
+    const result = scanTextMatches({ rootDir, query: "hit", maxResults: 1 });
+    assert.equal(result.truncated, true);
+    assert.equal(result.matches.length, 1);
+    assert.throws(() => extractFileLineSlice(file, 3, 1));
+});
+
+test("异步任务分片解码及大日志关闭后可立即读取", async t => {
+    const root = fixture(t);
+    const tasks = new TaskRegistry({ tasksDir: root, spillDir: root, getMaxOutputChars: () => 5000 });
+    const result = await tasks.runSyncWithBudget({
+        exe: process.execPath, args: ["-e", "process.stdout.write(Buffer.from([228]));setTimeout(()=>process.stdout.write(Buffer.concat([Buffer.from([184,173]),Buffer.alloc(80000,65)])),50)"],
+        cwd: root, timeoutMs: 5000, maxOutputChars: 4000
+    });
+    assert.equal(result.stdout[0], "中");
+    assert.equal(fs.statSync(result.spillPath).size, 80003);
+});

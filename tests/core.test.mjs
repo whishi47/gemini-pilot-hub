@@ -2,15 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
 import { applyTextPatch, performFilesystemTask, setupPatchBackupTarget } from "../core/runtime/fs-ops.mjs";
+import { saveGeneratedImage } from "../core/runtime/image-saver.mjs";
 import { readManyFiles, searchManyQueries } from "../core/runtime/batch-ops.mjs";
 import { locatePaths, locateRipgrepBinary, ripgrepScan, scanTextMatches } from "../core/runtime/search-ops.mjs";
-import { maskSecretValues, isProtectedPath } from "../core/security.mjs";
+import { checkToolPolicy, maskSecretValues, isProtectedPath } from "../core/security.mjs";
 import { startOAuthGate } from "../core/oauth2.mjs";
-import { startPressureGuard } from "../core/rate-guard.mjs";
+import { isWriteTool, measureWriteBytes, startPressureGuard } from "../core/rate-guard.mjs";
 
 function tempDir(label) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `pilot-test-${label}-`));
@@ -44,6 +46,61 @@ test("fs-ops: 保留 BOM 与 CRLF 的精确编辑、备份与恢复", () => {
   });
   assert.equal(restored.ok, true);
   assert.deepEqual(fs.readFileSync(file), original);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("fs-ops: 兼容带旧元数据但没有 sha256 的历史备份", () => {
+  const dir = tempDir("legacy-backup");
+  const backups = path.join(dir, "backups");
+  fs.mkdirSync(backups, { recursive: true });
+  setupPatchBackupTarget(backups);
+  const file = path.join(dir, "sample.txt");
+  const backup = path.join(backups, "legacy.txt.bak");
+  fs.writeFileSync(file, "new", "utf8");
+  fs.writeFileSync(backup, "old", "utf8");
+  fs.writeFileSync(backup + ".json", JSON.stringify({ originalPath: file, savedAt: new Date().toISOString(), bytes: 3 }), "utf8");
+
+  const restored = performFilesystemTask({
+    action: "restore_backup",
+    sourcePath: backup,
+    resolveAllowedPath: (value) => path.resolve(value)
+  });
+  assert.equal(restored.backupIntegrity, "legacy");
+  assert.equal(fs.readFileSync(file, "utf8"), "old");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("image-saver: 校验真实格式、目录语义与远程私网拦截", async () => {
+  const dir = tempDir("image-saver");
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const outputDir = path.join(dir, "generated-assets");
+  const saved = await saveGeneratedImage({
+    source: `data:image/png;base64,${png}`,
+    destPath: outputDir,
+    fileName: "logo",
+    resolveAllowedPath: (value) => path.resolve(value)
+  });
+  assert.equal(saved.savedPath, path.join(outputDir, "logo.png"));
+  assert.deepEqual(fs.readFileSync(saved.savedPath).subarray(0, 8), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+  const textFile = path.join(dir, "plain.txt");
+  fs.writeFileSync(textFile, "this is not an image", "utf8");
+  await assert.rejects(
+    () => saveGeneratedImage({ source: textFile, destPath: outputDir, fileName: "bad", resolveAllowedPath: (value) => path.resolve(value) }),
+    /不是受支持的图片格式/
+  );
+
+  const remoteServer = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end("private response");
+  });
+  await new Promise((resolve) => remoteServer.listen(0, "127.0.0.1", resolve));
+  const port = remoteServer.address().port;
+  await assert.rejects(
+    () => saveGeneratedImage({ source: `http://127.0.0.1:${port}/image`, destPath: outputDir, resolveAllowedPath: (value) => path.resolve(value) }),
+    /私有或回环地址/
+  );
+  await new Promise((resolve) => remoteServer.close(resolve));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -101,11 +158,18 @@ test("security: 密钥脱敏与敏感路径拦截", () => {
   fs.writeFileSync(path.join(dir, "hud-accounts.json"), "{}", "utf8");
   fs.mkdirSync(path.join(dir, "usage-profiles"));
   const options = { userHome: dir, dataDir: dir };
-  for (const name of ["config.json", "hud-accounts.json", path.join("usage-profiles", "profile.json")]) {
+  for (const name of ["config.json", "hud-accounts.json", "current-quota-panel-url.txt", path.join("usage-profiles", "profile.json")]) {
     const verdict = isProtectedPath(path.join(dir, name), options);
     assert.equal(verdict.blocked, true, name);
   }
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("security/rate-guard: 图片落盘工具遵守只读策略并计入写入量", () => {
+  const blocked = checkToolPolicy("save_image_asset", {}, { readOnlyMode: true, disableShell: false });
+  assert.equal(blocked.allowed, false);
+  assert.equal(isWriteTool("save_image_asset", {}), true);
+  assert.equal(measureWriteBytes("save_image_asset", { source: "data:image/png;base64,abc" }), Buffer.byteLength("data:image/png;base64,abc", "utf8"));
 });
 
 test("oauth2: PIN 格式、轮换与非法授权请求拦截", async () => {
@@ -322,6 +386,15 @@ test("oauth2: PIN 持久化同步、PKCE 换令牌、refresh_token 刷新与重�
     }).toString()
   });
   assert.equal(replayRes.status, 400);
+
+  // 撤销刷新令牌时，同一授权产生的访问令牌也应失效。
+  const revoke = await invoke("POST", "/oauth/revoke", {
+    contentType: "application/x-www-form-urlencoded",
+    body: new URLSearchParams({ token: refreshed.refresh_token, client_id: clientId }).toString()
+  });
+  assert.equal(revoke.status, 200);
+  assert.equal(gate.verifyBearerToken(`Bearer ${refreshed.access_token}`).ok, false);
+  assert.equal(gate.verifyBearerToken(`Bearer ${initialTokens.access_token}`).ok, false);
 
   fs.rmSync(dir, { recursive: true, force: true });
 });

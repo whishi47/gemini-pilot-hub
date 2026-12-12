@@ -1,10 +1,11 @@
 {
   "name": "gemini-pilot-hub",
-  "version": "1.0.0",
+  "version": "1.1.0",
+  "mcpToolCount": 51,
   "mcpName": "io.github.mattan/gemini-pilot-hub",
   "license": "AGPL-3.0-only",
   "type": "module",
-  "description": "Cross-platform Streamable HTTP & stdio MCP server with 49 local tools, five-minute load guard, OAuth 2.1 one-time PIN, Secret Shield and a Windows desktop quota HUD.",
+  "description": "Cross-platform Streamable HTTP & stdio MCP server with 50 local tools, five-minute load guard, OAuth 2.1 one-time PIN, Secret Shield and a Windows desktop quota HUD.",
   "bin": {
     "gemini-pilot-hub": "./core/daemon.mjs",
     "gemini-pilot-hub-server": "./core/mcp-server.mjs"
@@ -15,6 +16,7 @@
     "ops",
     "scripts",
     "assets/logo.svg",
+    "assets/logo-gemini-pilot.png",
     "README.md",
     "CHANGELOG.md",
     "SECURITY.md",
@@ -58,7 +60,7 @@
     "start:stdio": "node core/mcp-server.mjs --stdio",
     "daemon": "node core/daemon.mjs",
     "verify": "node scripts/verify.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",

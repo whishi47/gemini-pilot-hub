@@ -22,7 +22,7 @@ export function formatTimeStamp(d = new Date()) {
   return `${formatDayStamp(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}.${pad3(d.getMilliseconds())}`;
 }
 
-export function startDailyLogger(dataDir, { retentionDays = DEFAULT_RETENTION_DAYS, silentConsole = false } = {}) {
+export function startDailyLogger(dataDir, { retentionDays = DEFAULT_RETENTION_DAYS, silentConsole = false, maskText = null } = {}) {
   const logsDir = path.join(dataDir, "logs");
   fs.mkdirSync(logsDir, { recursive: true });
 
@@ -55,7 +55,8 @@ export function startDailyLogger(dataDir, { retentionDays = DEFAULT_RETENTION_DA
     const day = formatDayStamp(now);
     pruneOldLogs(day);
 
-    const text = String(message ?? "").replace(/\r?\n$/, "");
+    const rawText = String(message ?? "").replace(/\r?\n$/, "");
+    const text = typeof maskText === "function" ? maskText(rawText) : rawText;
     if (!text) return;
 
     const line = `[${formatTimeStamp(now)}] [${level}] [${source}] ${text}`;
@@ -108,6 +109,7 @@ export function startDailyLogger(dataDir, { retentionDays = DEFAULT_RETENTION_DA
     warn: (source, msg) => write("WARN", source, msg, { toErrorFile: true }),
     error: (source, msg) => write("ERROR", source, msg, { toErrorFile: true }),
     logEvent: (level, source, msg) => write(level, source, msg, { mirrorConsole: false }),
+    logJson: (level, source, payload, { toErrorFile = false } = {}) => write(level, source, JSON.stringify(payload), { toErrorFile, mirrorConsole: false }),
     createStreamForwarder
   };
 }

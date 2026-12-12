@@ -32,26 +32,34 @@ export function checkPidAlive(pid) {
   }
 }
 
-export async function killProcessHierarchy(pid, childHandle = null) {
-  if (pid && process.platform === "win32") {
-    try {
-      await execBuffered("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { timeout: 10_000 });
-      return true;
-    } catch {}
+/** 终止本次启动的进程。仅独立创建的 POSIX 进程组允许整组清理，返回实际退出确认。 */
+export async function killProcessHierarchy(pid, childHandle = null, ownGroup = false) {
+  // 避免无效进程号影响当前进程组。
+  if (!Number.isSafeInteger(pid) || pid <= 0) { return false; }
+  const group = process.platform !== "win32" && ownGroup;
+  const alive = () => {
+    if (!group) { return checkPidAlive(pid); }
+    try { process.kill(-pid, 0); return true; }
+    catch (error) { return error.code !== "ESRCH"; }
+  };
+  if (!alive()) { return true; }
+  try {
+    // Windows 通过系统工具处理子进程，POSIX 仅向所属进程组发送信号。
+    if (process.platform === "win32") {
+      await execBuffered("taskkill.exe", ["/PID", String(pid), "/T", "/F"], { timeout: 10000 });
+    } else {
+      process.kill(group ? -pid : pid, "SIGKILL");
+    }
+  } catch {
+    // 可能在清理期间自然退出，最终以存活探测为准。
+    if (childHandle && alive()) {
+      try { childHandle.kill("SIGKILL"); } catch { return false; }
+    }
   }
-  if (childHandle) {
-    try {
-      childHandle.kill("SIGKILL");
-      return true;
-    } catch {}
+  for (let i = 0; i < 40 && alive(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  if (pid && process.platform !== "win32") {
-    try {
-      process.kill(pid, "SIGKILL");
-      return true;
-    } catch {}
-  }
-  return false;
+  return !alive();
 }
 
 export function wrapBatchInvocation(command, args = []) {

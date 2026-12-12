@@ -33,7 +33,12 @@ export function extractFileLineSlice(filePath, fromLine, toLine, directReadCap =
     throw new Error(`Target is not a regular file: ${filePath}`);
   }
 
-  const first = Math.max(1, fromLine);
+  // 禁止倒序区间被静默扩为一行。
+  const valid = Number.isSafeInteger(fromLine) && Number.isSafeInteger(toLine);
+  if (!valid || fromLine < 1 || toLine < fromLine) {
+    throw new Error("行范围无效，请检查起止行号");
+  }
+  const first = fromLine;
   if (info.size <= directReadCap) {
     const rows = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
     const last = Math.min(rows.length, Math.max(first, toLine));
@@ -52,6 +57,7 @@ export function extractFileLineSlice(filePath, fromLine, toLine, directReadCap =
   let cursor = 0;
   let currentLine = 1;
   let carry = "";
+  const decoder = new TextDecoder();
   let scanCapped = false;
 
   const fd = fs.openSync(filePath, "r");
@@ -65,7 +71,7 @@ export function extractFileLineSlice(filePath, fromLine, toLine, directReadCap =
       if (bytesRead <= 0) break;
       cursor += bytesRead;
 
-      const segments = (carry + chunkBuf.subarray(0, bytesRead).toString("utf8")).split(/\r?\n/);
+      const segments = (carry + decoder.decode(chunkBuf.subarray(0, bytesRead), { stream: cursor < info.size })).split(/\r?\n/);
       carry = segments.pop() || "";
       for (const row of segments) {
         if (currentLine >= first && currentLine <= last) output.push(row);

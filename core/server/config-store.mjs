@@ -12,12 +12,20 @@ export function buildDefaultConfig({ userHome, localAppData, isWin }) {
   return {
     host: "127.0.0.1",
     port: 28790,
+    quotaPanelEnabled: true,
     secretPath: `/mcp-${crypto.randomBytes(16).toString("hex")}`,
     bearerToken: crypto.randomBytes(24).toString("hex"),
     requireBearerHeader: false,
     authMode: "legacy",
     secretShield: true,
     sensitivePathGuard: true,
+    securityProfile: "power",
+    pauseWrites: false,
+    enabledToolGroups: [],
+    openapiEnabled: false,
+    clientPaths: {},
+    allowedOrigins: [],
+    metricsEnabled: true,
     readOnlyMode: false,
     disableShell: false,
     allowAllPaths: false,
@@ -82,6 +90,16 @@ export class ConfigManager {
 
   attachLogger(logger) {
     this.logger = logger;
+    this.warnInvalidProfile();
+  }
+
+  /** 配置来源不可信时提示管理员当前采用只读策略。 */
+  warnInvalidProfile() {
+    const profile = this.data.securityProfile;
+    // 不记录用户提供的原始值，防止误填敏感字段。
+    if (profile !== undefined && !["readonly", "standard", "power"].includes(String(profile).trim().toLowerCase())) {
+      this.logger?.logEvent("WARN", "config", "未知安全档位，已切换为只读。");
+    }
   }
 
   readJsonDisk() {
@@ -125,8 +143,13 @@ export class ConfigManager {
       if (stat.mtimeMs === this.lastMtime) return this.data;
       const incoming = this.readJsonDisk();
       this.lastMtime = stat.mtimeMs;
-      Object.assign(this.data, incoming);
-      this.data.loadGuard = normalizePressureLimits(this.data.loadGuard);
+      // 热重载采用整表替换，删除配置项后内存中不会残留旧权限或旧客户端，同时保留代理对象引用。
+      const defaults = buildDefaultConfig({ userHome: this.userHome, localAppData: this.localAppData, isWin: this.isWin });
+      const replacement = { ...defaults, ...incoming };
+      replacement.loadGuard = normalizePressureLimits(replacement.loadGuard);
+      for (const key of Object.keys(this.data)) delete this.data[key];
+      Object.assign(this.data, replacement);
+      this.warnInvalidProfile();
       this.logger?.logEvent("INFO", "config", "Hot-reloaded config.json");
     } catch {}
     return this.data;
@@ -138,9 +161,15 @@ export class ConfigManager {
     Object.assign(this.data, updated);
     this.data.loadGuard = normalizePressureLimits(this.data.loadGuard);
 
-    const stagingPath = `${this.configPath}.tmp`;
+    // 每次写入使用唯一临时文件，避免并发写入互相覆盖固定的 .tmp 文件。
+    const stagingPath = `${this.configPath}.${process.pid}.${Date.now()}-${crypto.randomBytes(4).toString("hex")}.tmp`;
     fs.writeFileSync(stagingPath, JSON.stringify(updated, null, 2), "utf8");
-    fs.renameSync(stagingPath, this.configPath);
+    try {
+      fs.renameSync(stagingPath, this.configPath);
+    } catch (error) {
+      try { fs.unlinkSync(stagingPath); } catch {}
+      throw new Error(`配置原子替换失败：${error?.message || error}`);
+    }
     this.snapshotMtime();
     return this.data;
   }

@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
+const PACKAGE = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8").replace(/^\uFEFF/, ""));
 const PORT = 28990;
 const SECRET = `/mcp-verify-${crypto.randomBytes(12).toString("hex")}`;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -18,6 +19,7 @@ const cfg = {
   host: "127.0.0.1",
   port: PORT,
   secretPath: SECRET,
+  quotaPanelEnabled: true,
   bearerToken: "local-verify-token",
   requireBearerHeader: false,
   authMode: "legacy",
@@ -118,9 +120,16 @@ try {
   const healthRes = await waitHealth();
   const health = await healthRes.json();
   assert(healthRes.status === 200, `health HTTP ${healthRes.status}`);
-  assert(health.version === "1.0.0", `version mismatch: ${health.version}`);
+  assert(health.version === String(PACKAGE.version), `version mismatch: ${health.version} (expected ${PACKAGE.version})`);
   assert(!Object.prototype.hasOwnProperty.call(health, LEGACY_ADMIN_KEY), "health still exposes the legacy admin key");
   console.log(`[verify] 1. /health HTTP 200, version=${health.version}, legacy admin key absent PASS`);
+
+  const panelBefore = await fetch(`${MCP_URL}/quota`, { headers: { "X-Request-Id": "verify-panel-before" } });
+  const panelBeforeText = await panelBefore.text();
+  assert(panelBefore.status === 200, `quota panel HTTP ${panelBefore.status}: ${panelBeforeText.slice(0, 200)}`);
+  assert(panelBeforeText.includes("额度与调用复盘"), "quota panel title missing");
+  assert(panelBefore.headers.get("x-request-id"), "quota panel request id missing");
+  console.log("[verify] 1b. cross-platform quota panel authenticated HTML PASS");
 
   const listener = await new Promise((resolve) => {
     const socket = net.connect({ host: "127.0.0.1", port: PORT + 1 });
@@ -134,7 +143,8 @@ try {
 
   const list = await mcpPost("tools/list", {}, 100);
   const tools = list.result?.tools || [];
-  assert(tools.length === 49, `expected 49 tools, got ${tools.length}`);
+  const expectedToolCount = Number(PACKAGE.mcpToolCount) || 50;
+  assert(tools.length === expectedToolCount, `expected ${expectedToolCount} tools, got ${tools.length}`);
   assert(!tools.some((t) => t.name === LEGACY_BUILD_TOOL), "legacy build tool still registered");
   assert(tools.every((t) => t.annotations && typeof t.annotations === "object"), "some tools lack annotations");
   console.log(`[verify] 3. tools/list = ${tools.length} tools, all annotated, no legacy build tool PASS`);
@@ -142,6 +152,7 @@ try {
   const sensitiveTargets = [
     path.join(DATA_DIR, "config.json"),
     path.join(DATA_DIR, "hud-accounts.json"),
+    path.join(DATA_DIR, "current-quota-panel-url.txt"),
     path.join(DATA_DIR, "usage-profiles", "profile.json")
   ];
   for (const target of sensitiveTargets) {
@@ -150,6 +161,25 @@ try {
     assert(r.error || r.result?.isError || /blocked/i.test(text), `sensitive path not blocked: ${target}`);
   }
   console.log(`[verify] 4. sensitive path blacklist blocked ${sensitiveTargets.length} targets PASS`);
+
+  const image = await callTool("save_image_asset", {
+    source: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    destPath: path.join(DATA_DIR, "generated-assets"),
+    fileName: "verify-logo"
+  }, 300);
+  const imageText = image.result?.content?.[0]?.text || "";
+  assert(!image.error && !image.result?.isError && /sha256/.test(imageText), `image tool failed: ${JSON.stringify(image).slice(0, 500)}`);
+  const failedImage = await callTool("save_image_asset", {
+    source: "verify-source-does-not-exist.png",
+    destPath: path.join(DATA_DIR, "generated-assets"),
+    fileName: "failed"
+  }, 301);
+  const failedImageText = failedImage.result?.content?.[0]?.text || "";
+  assert(failedImage.result?.isError && /stage=source_read/.test(failedImageText) && /code=IMAGE_ASSET_SAVE_FAILED/.test(failedImageText), `image failure receipt missing: ${failedImageText}`);
+  const panelAfter = await fetch(`${MCP_URL}/quota`);
+  const panelAfterText = await panelAfter.text();
+  assert(panelAfter.status === 200 && panelAfterText.includes("save_image_asset"), "quota panel did not expose image call audit");
+  console.log("[verify] 4b. image save receipt and quota-panel audit visibility PASS");
 
   await runGuardChecks();
 } catch (err) {

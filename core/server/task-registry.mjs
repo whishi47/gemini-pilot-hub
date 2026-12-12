@@ -1,5 +1,6 @@
 // Gemini Pilot Hub - 异步任务注册表、进程树管理与受控同步执行器
 // SPDX-License-Identifier: AGPL-3.0-only
+import { finished } from "node:stream/promises";
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -35,6 +36,7 @@ export class TaskRegistry {
     this.limit = maxCached;
 
     this.records = new Map();
+    this.diskMtimes = new Map();
     this.processes = new Map();
     this.cancels = new Map();
   }
@@ -53,6 +55,7 @@ export class TaskRegistry {
       if (this.records.size <= this.limit) break;
       if (!this.processes.has(id) && !this.cancels.has(id) && entry?.status !== "running") {
         this.records.delete(id);
+        this.diskMtimes.delete(id);
       }
     }
   }
@@ -60,7 +63,17 @@ export class TaskRegistry {
   persist(record) {
     this.records.set(record.id, record);
     this.pruneCache();
-    fs.writeFileSync(this.filePathFor(record.id), JSON.stringify(record, null, 2), "utf8");
+    fs.mkdirSync(this.tasksDir, { recursive: true });
+    const taskFile = this.filePathFor(record.id);
+    // 单次替换避免另一进程在 JSON 尚未写完时读出空状态。
+    const tmp = `${taskFile}.${crypto.randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(record, null, 2), { mode: 0o600 });
+      fs.renameSync(tmp, taskFile);
+    } finally {
+      if (fs.existsSync(tmp)) { fs.unlinkSync(tmp); }
+    }
+    try { this.diskMtimes.set(record.id, fs.statSync(taskFile).mtimeMs); } catch {}
   }
 
   markOrphanIfDead(record) {
@@ -78,16 +91,22 @@ export class TaskRegistry {
 
   get(taskId) {
     if (!this.isValidId(taskId)) return null;
-    if (this.records.has(taskId)) {
-      return this.markOrphanIfDead(this.records.get(taskId));
-    }
     const jsonFile = this.filePathFor(taskId);
-    if (!fs.existsSync(jsonFile)) return null;
+    const cached = this.records.get(taskId) || null;
+    if (!fs.existsSync(jsonFile)) return cached ? this.markOrphanIfDead(cached) : null;
     try {
-      const parsed = JSON.parse(fs.readFileSync(jsonFile, "utf8"));
-      this.records.set(taskId, parsed);
+      const diskStat = fs.statSync(jsonFile);
+      const cachedMtime = this.diskMtimes.get(taskId) || 0;
+      const shouldReload = !cached || diskStat.mtimeMs !== cachedMtime || cached.status !== "running";
+      const parsed = shouldReload ? JSON.parse(fs.readFileSync(jsonFile, "utf8")) : cached;
+      if (shouldReload) {
+        // 旧版本可能曾将磁盘时间写入任务 JSON，读取时清掉这个内部字段避免继续污染持久格式。
+        delete parsed._diskMtime;
+        this.diskMtimes.set(taskId, diskStat.mtimeMs);
+        this.records.set(taskId, parsed);
+      }
       this.pruneCache();
-      return this.markOrphanIfDead(parsed);
+      return this.markOrphanIfDead(shouldReload ? parsed : cached);
     } catch {
       return null;
     }
@@ -167,6 +186,7 @@ export class TaskRegistry {
     const proc = spawn(launch.exe, launch.args, {
       cwd,
       shell,
+      detached: process.platform !== "win32",
       env: childEnv,
       windowsHide: true,
       stdio: [pipeStdin ? "pipe" : "ignore", "pipe", "pipe"]
@@ -198,7 +218,11 @@ export class TaskRegistry {
         clearTimeout(watchdog);
         watchdog = null;
       }
-      const killed = await killProcessHierarchy(proc.pid, proc);
+      record.status = "cancelled";
+      record.finishedAt = new Date().toISOString();
+      const killed = await killProcessHierarchy(proc.pid, proc, true);
+      record.cleanupConfirmed = killed;
+      this.persist(record);
       finalize();
       return { pid: proc.pid || null, killed };
     });
@@ -212,13 +236,16 @@ export class TaskRegistry {
         record.finishedAt = new Date().toISOString();
         this.appendStream(record, "stderr", `\n[Timed out after ${Math.round(timeoutMs / 1000)}s; terminating process tree]`);
         this.persist(record);
-        killProcessHierarchy(proc.pid, proc).finally(finalize);
+        killProcessHierarchy(proc.pid, proc, true).then((killed) => {
+          record.cleanupConfirmed = killed;
+          this.persist(record);
+        }).finally(finalize);
       }, timeoutMs);
       watchdog.unref?.();
     }
 
-    proc.stdout.on("data", (buf) => this.appendStream(record, "stdout", buf.toString("utf8")));
-    proc.stderr.on("data", (buf) => this.appendStream(record, "stderr", buf.toString("utf8")));
+    proc.stdout.setEncoding("utf8").on("data", (text) => this.appendStream(record, "stdout", text));
+    proc.stderr.setEncoding("utf8").on("data", (text) => this.appendStream(record, "stderr", text));
 
     proc.on("error", (err) => {
       if (record.status === "running") {
@@ -253,6 +280,9 @@ export class TaskRegistry {
       let totalOut = 0;
       let errBuf = "";
       let spillWriter = null;
+      let flush;
+      let cleanup;
+      let spillTruncated = false;
       let spillFile = null;
       let spilledCount = 0;
       let timer = null;
@@ -260,7 +290,7 @@ export class TaskRegistry {
       const headQuota = Math.max(1000, Math.floor(maxOutputChars * 0.4));
       const tailQuota = Math.max(1000, maxOutputChars - headQuota);
 
-      const complete = (code, spawnError = null) => {
+      const complete = async (code, spawnError = null) => {
         if (done) return;
         done = true;
         if (timer) {
@@ -270,21 +300,26 @@ export class TaskRegistry {
         if (spawnError) {
           errBuf = `${errBuf}\nSpawn failure: ${spawnError.message}`.slice(-maxStderrChars);
         }
+        const cleaned = cleanup ? await cleanup : undefined;
         if (timedOut) {
-          errBuf = `${errBuf}\n[Timed out after ${Math.round(timeoutMs / 1000)}s; process tree terminated]`.slice(-maxStderrChars);
+          errBuf = `${errBuf}\n[Timed out after ${Math.round(timeoutMs / 1000)}s; cleanup confirmed: ${cleaned}]`.slice(-maxStderrChars);
         }
 
         let mergedOut = headBuf + tailBuf;
         if (totalOut > maxOutputChars) {
           const skipped = Math.max(0, totalOut - headBuf.length - tailBuf.length);
-          try { spillWriter?.end(); } catch {}
-          const spillNote = spillFile ? `; full output saved to ${spillFile}` : "";
+          spillWriter?.end();
+          // 仅向客户端返回已确认刷盘的日志路径。
+          if (flush && !(await flush)) { spillFile = null; errBuf += "\n日志写入失败"; }
+          const spillNote = spillFile ? `; ${spillTruncated ? "partial" : "full"} output saved to ${spillFile}` : "";
           mergedOut = `${headBuf}\n... [${skipped} chars omitted from middle (total ${totalOut})${spillNote}] ...\n${tailBuf}`;
         }
 
         resolve({
           exitCode: timedOut ? 124 : (code ?? (spawnError ? 1 : 0)),
           timedOut,
+          ...(timedOut ? { cleanupConfirmed: cleaned } : {}),
+          spillTruncated,
           isError: timedOut || Boolean(spawnError) || code !== 0,
           stdout: mergedOut,
           stderr: errBuf,
@@ -295,6 +330,7 @@ export class TaskRegistry {
       const proc = spawn(launch.exe, launch.args, {
         cwd,
         env: env || process.env,
+        detached: process.platform !== "win32",
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"]
       });
@@ -303,7 +339,8 @@ export class TaskRegistry {
         timer = setTimeout(async () => {
           if (done) return;
           timedOut = true;
-          await killProcessHierarchy(proc.pid, proc);
+          cleanup = killProcessHierarchy(proc.pid, proc, true);
+          await cleanup;
           try {
             proc.stdout?.destroy();
             proc.stderr?.destroy();
@@ -313,13 +350,14 @@ export class TaskRegistry {
         timer.unref?.();
       }
 
-      proc.stdout.on("data", (buf) => {
-        const piece = buf.toString("utf8");
+      proc.stdout.setEncoding("utf8").on("data", (piece) => {
         totalOut += piece.length;
 
-        if (spillWriter && spilledCount < SPILL_CAP_BYTES) {
-          spillWriter.write(piece);
-          spilledCount += piece.length;
+        // 按实际 UTF-8 字节数限制临时文件，不拆分字符。
+        if (spillWriter && !spillTruncated) {
+          spilledCount += Buffer.byteLength(piece);
+          spillTruncated = spilledCount > SPILL_CAP_BYTES;
+          if (!spillTruncated) { spillWriter.write(piece); }
         }
 
         if (headBuf.length < headQuota) {
@@ -337,9 +375,9 @@ export class TaskRegistry {
               fs.mkdirSync(this.spillDir, { recursive: true });
               spillFile = path.join(this.spillDir, `spill_${Date.now()}_${crypto.randomBytes(3).toString("hex")}.log`);
               spillWriter = fs.createWriteStream(spillFile, { encoding: "utf8" });
-              spillWriter.on("error", () => {});
+              flush = finished(spillWriter).then(() => true, () => false);
               spillWriter.write(headBuf + tailBuf);
-              spilledCount = headBuf.length + tailBuf.length;
+              spilledCount = Buffer.byteLength(headBuf + tailBuf);
             } catch {
               spillWriter = null;
               spillFile = null;
@@ -349,8 +387,8 @@ export class TaskRegistry {
         }
       });
 
-      proc.stderr.on("data", (buf) => {
-        errBuf += buf.toString("utf8");
+      proc.stderr.setEncoding("utf8").on("data", (piece) => {
+        errBuf += piece;
         if (errBuf.length > maxStderrChars) errBuf = errBuf.slice(-maxStderrChars);
       });
 

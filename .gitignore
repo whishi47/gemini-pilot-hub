@@ -26,3 +26,11 @@ bin/*.exe
 __pycache__/
 *.pyc
 .DS_Store
+docs/superpowers/
+core/file_checkpoints/
+core/current-quota-panel-url.txt
+core/config.json.*.tmp
+core/*.jsonl.*
+core/*.log.*
+core/handoff/
+core/client-data/

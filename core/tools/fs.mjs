@@ -6,7 +6,7 @@ import { defineTool, replyError, replyJson, replyText } from "./toolkit.mjs";
 export function registerFsTools(server) {
   const ctx = getAppContext();
   const {
-    fs, path, z, applyTextPatch, performFilesystemTask, locatePaths, scanTextMatches, buildCodeSkeleton, locateRipgrepBinary, ripgrepScan, TRASH_DIR, fileReceipts, recordAudit, resolveAllowedPath, readTextRange
+    fs, path, z, applyTextPatch, performFilesystemTask, saveGeneratedImage, locatePaths, scanTextMatches, buildCodeSkeleton, locateRipgrepBinary, ripgrepScan, TRASH_DIR, fileReceipts, recordAudit, resolveAllowedPath, readTextRange, pilotLogger, mcpCallContext, checkpointStore
   } = ctx;
   const config = ctx.configProxy;
   const updateState = ctx.updateStateProxy;
@@ -123,9 +123,12 @@ export function registerFsTools(server) {
         replaceAll: z.boolean().optional().default(false).describe("全部替换"),
         dryRun: z.boolean().optional().default(false).describe("仅预览不写入"),
         fuzzyMatch: z.boolean().optional().default(true).describe("模糊匹配"),
+        expectedSha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional().describe("编辑前文件的 SHA-256，文件已被其他进程修改时拒绝写入"),
+        verify: z.boolean().optional().default(false).describe("写入后重新读取并校验摘要"),
+        rollbackOnFail: z.boolean().optional().default(false).describe("写入后校验失败时恢复原文件"),
         idempotencyKey: z.string().optional().describe("幂等键")
       },
-    run: async ({ filePath, target, replacement, replaceAll, dryRun, fuzzyMatch, idempotencyKey }) => {
+    run: async ({ filePath, target, replacement, replaceAll, dryRun, fuzzyMatch, expectedSha256, verify, rollbackOnFail, idempotencyKey }) => {
         const resolved = resolveAllowedPath(filePath);
         recordAudit("edit_file", { resolved, replaceAll, dryRun, fuzzyMatch, targetLen: target.length, repLen: replacement.length });
         let dupCheck = { duplicate: false, key: "", payloadHash: "" };
@@ -136,7 +139,7 @@ export function registerFsTools(server) {
           }
         }
         const sha256Before = !dryRun ? fileReceipts.computeFileSha256(resolved) : null;
-        const res = applyTextPatch({ filePath: resolved, target, replacement, replaceAll, dryRun, fuzzyMatch });
+        const res = applyTextPatch({ filePath: resolved, target, replacement, replaceAll, dryRun, fuzzyMatch, expectedSha256, verify, rollbackOnFail });
         if (res.ok && !dryRun) {
           const sha256After = fileReceipts.computeFileSha256(resolved);
           const receipt = fileReceipts.record({
@@ -229,14 +232,23 @@ export function registerFsTools(server) {
     description: "管理文件与目录，支持移动、复制、删除与备份恢复。",
     inputSchema:
       {
-        action: z.enum(["move", "copy", "delete", "mkdir", "restore_backup"]),
-        sourcePath: z.string().describe("源路径"),
+        action: z.enum(["move", "copy", "delete", "mkdir", "restore_backup", "list_checkpoints", "restore_checkpoint"]),
+        sourcePath: z.string().optional().describe("源路径或备份路径"),
         destPath: z.string().optional().describe("目标路径"),
         overwrite: z.boolean().optional().default(false),
-        backupOnDelete: z.boolean().optional().default(true).describe("删除时是否备份")
+        backupOnDelete: z.boolean().optional().default(true).describe("删除时是否备份"),
+        checkpointId: z.string().optional().describe("检查点标识"),
+        limit: z.number().int().min(1).max(100).optional().default(20)
       },
-    run: async ({ action, sourcePath, destPath, overwrite, backupOnDelete }) => {
+    run: async ({ action, sourcePath, destPath, overwrite, backupOnDelete, checkpointId, limit }) => {
         recordAudit("fs_manage", { action, sourcePath, destPath, overwrite, backupOnDelete });
+        if (action === "list_checkpoints") {
+          return replyJson({ ok: true, checkpoints: checkpointStore.listCheckpoints({ limit }) });
+        }
+        if (action === "restore_checkpoint") {
+          const restored = checkpointStore.restoreCheckpoint({ checkpointId, resolveAllowedPath });
+          return replyJson(restored);
+        }
         const res = performFilesystemTask({
           action,
           sourcePath,
@@ -248,6 +260,86 @@ export function registerFsTools(server) {
         });
         return replyJson(res);
       }
+  });
+
+  defineTool(server, {
+    name: "save_image_asset",
+    description: "将本地图片、图片链接、Data URL 或 Base64 图片保存到指定项目目录或文件路径。",
+    inputSchema:
+      {
+        source: z.string().describe("图片来源：本地图片路径、http/https 链接、data:image/... 或 base64 字符串"),
+        destPath: z.string().describe("目标目录路径或目标文件路径"),
+        fileName: z.string().optional().describe("保存到目录时的可选文件名（可带或不带扩展名）"),
+        overwrite: z.boolean().optional().default(false).describe("若目标文件已存在是否覆盖")
+      },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true
+    },
+    run: async ({ source, destPath, fileName, overwrite }) => {
+      const sourceKind = /^data:image\//i.test(source.trim())
+        ? "data_url"
+        : /^https?:\/\//i.test(source.trim())
+          ? "url"
+          : /^[A-Za-z0-9+/=\s]+$/.test(source.trim()) && source.trim().length >= 32
+            ? "base64"
+            : "local_file";
+      const request = mcpCallContext.getStore();
+      const baseLog = {
+        operation: "save_image_asset",
+        sourceKind,
+        destPath,
+        fileName: fileName || "",
+        overwrite: Boolean(overwrite),
+        requestId: request?.requestId || "",
+        principal: request?.principal || ""
+      };
+      try {
+        const res = await saveGeneratedImage({
+          source,
+          destPath,
+          fileName,
+          overwrite,
+          resolveAllowedPath
+        });
+        const detail = {
+          ...baseLog,
+          outcome: "saved",
+          savedPath: res.savedPath,
+          bytes: res.bytes,
+          sha256: res.sha256,
+          downloadConfirmed: res.sourceKind === "url",
+          localWriteConfirmed: true
+        };
+        recordAudit("save_image_asset", detail);
+        pilotLogger.logJson("INFO", "image-saver", detail);
+        return replyJson({
+          ...res,
+          requestId: detail.requestId,
+          clientRequestReceived: true,
+          serverDownloadConfirmed: detail.downloadConfirmed,
+          localWriteConfirmed: true
+        });
+      } catch (error) {
+        const detail = {
+          ...baseLog,
+          outcome: "failed",
+          stage: error?.imageStage || "unknown",
+          errorCode: error?.code || "IMAGE_ASSET_SAVE_FAILED",
+          error: error?.message || String(error),
+          downloadConfirmed: false,
+          serverDownloadConfirmed: false,
+          localWriteConfirmed: false
+        };
+        recordAudit("save_image_asset", detail);
+        pilotLogger.error("image-saver", JSON.stringify(detail));
+        const failure = replyError("save_image_asset", error);
+        if (failure.content?.[0]?.type === "text") {
+          failure.content[0].text += ` [requestId=${detail.requestId || "unavailable"}; stage=${detail.stage}; code=${detail.errorCode}]`;
+        }
+        return failure;
+      }
+    }
   });
 
 }

@@ -55,6 +55,7 @@ export class TunnelController {
     this.localAppData = opts.localAppData;
     this.tunnelCfgPath = opts.tunnelCfgPath;
     this.publicUrlFile = opts.publicUrlFile;
+    this.publicQuotaUrlFile = opts.publicQuotaUrlFile;
     this.logger = opts.logger;
     this.isWin = process.platform === "win32";
     this.isMac = process.platform === "darwin";
@@ -67,6 +68,16 @@ export class TunnelController {
     this.stableTimer = null;
     this.backoffMs = BASE_BACKOFF_MS;
     this.stopped = false;
+  }
+
+  writePublicEndpoints(origin) {
+    const base = String(origin || "").replace(/\/$/, "");
+    if (!base || /YOUR_DOMAIN/i.test(base)) return;
+    const oauthEnabled = String(this.cfg.authMode || "").trim().toLowerCase() === "oauth2";
+    const mcpEndpoint = oauthEnabled ? `${base}/mcp` : `${base}${this.cfg.secretPath}`;
+    const quotaEndpoint = oauthEnabled ? `${base}/quota-panel` : `${base}${this.cfg.secretPath}/quota`;
+    try { fs.writeFileSync(this.publicUrlFile, mcpEndpoint, "utf8"); } catch {}
+    try { fs.writeFileSync(this.publicQuotaUrlFile, quotaEndpoint, "utf8"); } catch {}
   }
 
   locateCloudflared() {
@@ -260,8 +271,7 @@ export class TunnelController {
     const dnsHost = this.queryTailscaleHost();
     if (dnsHost) {
       const origin = `https://${dnsHost}`;
-      const endpoint = oauthEnabled ? `${origin}/mcp` : `${origin}${this.cfg.secretPath}`;
-      try { fs.writeFileSync(this.publicUrlFile, endpoint, "utf8"); } catch {}
+      this.writePublicEndpoints(origin);
       console.log(`[pilot-daemon] Starting Tailscale Funnel (${origin}) -> 127.0.0.1:${this.port}`);
       const shown = oauthEnabled ? `${origin}/mcp` : `${origin}${obfuscateSecretPath(this.cfg.secretPath)}`;
       console.log(`[READY] Tailscale MCP endpoint: ${shown}`);
@@ -286,8 +296,7 @@ export class TunnelController {
       const hit = ring.match(TS_ORIGIN_RE);
       if (hit && hit[0] !== reportedOrigin) {
         reportedOrigin = hit[0];
-        const endpoint = oauthEnabled ? `${hit[0]}/mcp` : `${hit[0]}${this.cfg.secretPath}`;
-        try { fs.writeFileSync(this.publicUrlFile, endpoint, "utf8"); } catch {}
+        this.writePublicEndpoints(hit[0]);
         const shown = oauthEnabled ? `${hit[0]}/mcp` : `${hit[0]}${obfuscateSecretPath(this.cfg.secretPath)}`;
         console.log(`[READY] Tailscale MCP endpoint: ${shown}`);
         setTimeout(() => this.checkPublicHealth(hit[0]).catch(() => {}), 2500).unref();
@@ -303,6 +312,8 @@ export class TunnelController {
     const name = this.cfg.tunnelName || "gemini-pilot";
     const domain = this.cfg.publicDomain || "YOUR_DOMAIN";
     fs.rmSync(this.publicUrlFile, { force: true });
+    try { fs.rmSync(this.publicQuotaUrlFile, { force: true }); } catch {}
+    this.writePublicEndpoints(`https://${domain}`);
     this.logger.info("pilot-daemon", `Starting Cloudflare Named Tunnel (${domain})...`);
     this.logger.info("pilot-daemon", `[READY] OAuth endpoint: https://${domain}/mcp`);
     this.logger.info("pilot-daemon", `[READY] Direct endpoint: https://${domain}${obfuscateSecretPath(this.cfg.secretPath)}`);
@@ -344,10 +355,9 @@ export class TunnelController {
       const hit = ring.match(CF_QUICK_RE);
       if (hit && hit[0] !== reported) {
         reported = hit[0];
-        const fullUrl = `${hit[0]}${this.cfg.secretPath}`;
-        try { fs.writeFileSync(this.publicUrlFile, fullUrl, "utf8"); } catch {}
+        this.writePublicEndpoints(hit[0]);
         this.logger.info("pilot-daemon", `[READY] Quick OAuth endpoint: ${hit[0]}/mcp`);
-        this.logger.info("pilot-daemon", `[READY] Quick direct endpoint: ${hit[0]}${obfuscateSecretPath(this.cfg.secretPath)} (saved to ${this.publicUrlFile})`);
+        this.logger.info("pilot-daemon", `[READY] Quick direct endpoint: ${hit[0]}${obfuscateSecretPath(this.cfg.secretPath)} (saved to ${this.publicUrlFile}); quota panel URL saved to ${this.publicQuotaUrlFile}`);
       }
     });
     return proc;

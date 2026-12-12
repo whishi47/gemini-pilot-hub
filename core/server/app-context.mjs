@@ -18,10 +18,11 @@ import { startOAuthGate } from "../oauth2.mjs";
 import { normalizePressureLimits, startPressureGuard } from "../rate-guard.mjs";
 import { assembleProjectSnapshot, outlineManyFiles, patchManyFiles, readManyFiles, searchManyQueries } from "../runtime/batch-ops.mjs";
 import { composePowerShellCommand, composeShellCommand, diagnoseProject, executeChecks, stageTempScript } from "../runtime/exec-ops.mjs";
-import { applyTextPatch, performFilesystemTask, setupPatchBackupTarget } from "../runtime/fs-ops.mjs";
+import { applyTextPatch, createCheckpointStore, performFilesystemTask, setupPatchBackupTarget } from "../runtime/fs-ops.mjs";
+import { saveGeneratedImage } from "../runtime/image-saver.mjs";
 import { accessSharedMemory, analyzeImageWithModel, condenseLogText, discoverProxyEndpoint, trimLocalStorage } from "../runtime/memory-vision.mjs";
 import { buildCodeSkeleton, locatePaths, locateRipgrepBinary, ripgrepScan, scanTextMatches } from "../runtime/search-ops.mjs";
-import { checkToolPolicy, resolveGuardedPath, sanitizeToolResponse, startAuditTrail, startReceiptLedger } from "../security.mjs";
+import { checkToolPolicy, evaluateSecurityProfile, isLoopbackHttpUrl, maskSecretValues, mergeMonotonicPolicy, resolveGuardedPath, sanitizeToolResponse, startAuditTrail, startReceiptLedger } from "../security.mjs";
 import { AgentDispatcher, detectGeminiCliAuth, interpolateTemplateArgs, resolveAgyEffortFlag } from "./agent-dispatch.mjs";
 import { ConfigManager, REPO_SLUG, semverDiff } from "./config-store.mjs";
 import { BinaryLocator, checkPidAlive, execBuffered, killProcessHierarchy, supportsWinSandboxMode, wrapBatchInvocation } from "./process-utils.mjs";
@@ -53,11 +54,12 @@ const TASKS_DIR = path.join(DATA_DIR, "tasks");
 const TMP_CAPTURES_DIR = path.join(DATA_DIR, "tmp_captures");
 const TRASH_DIR = path.join(DATA_DIR, "trash");
 const CHECKPOINT_DIR = path.join(DATA_DIR, "context_checkpoints");
+const FILE_CHECKPOINT_DIR = path.join(DATA_DIR, "file_checkpoints");
 const AUDIT_LOG = path.join(DATA_DIR, "recordAudit.log");
 const BRAIN_DIR = path.join(USER_HOME, ".gemini", "antigravity", "brain");
 const SPILL_DIR = path.join(TMP_CAPTURES_DIR, "spills");
 
-for (const dir of [DATA_DIR, TASKS_DIR, TMP_CAPTURES_DIR, CHECKPOINT_DIR]) {
+for (const dir of [DATA_DIR, TASKS_DIR, TMP_CAPTURES_DIR, CHECKPOINT_DIR, FILE_CHECKPOINT_DIR]) {
   fs.mkdirSync(dir, { recursive: true });
 }
 setupPatchBackupTarget(path.join(DATA_DIR, "edit_backups"));
@@ -70,7 +72,10 @@ const configManager = new ConfigManager({
   appVersion: APP_VERSION
 });
 const config = configManager.data;
-const pilotLogger = startDailyLogger(DATA_DIR, { silentConsole: true });
+const pilotLogger = startDailyLogger(DATA_DIR, {
+  silentConsole: true,
+  maskText: (value) => maskSecretValues(value, { enabled: config.secretShield !== false }).text
+});
 configManager.attachLogger(pilotLogger);
 
 const auditLogger = startAuditTrail({
@@ -109,6 +114,7 @@ const taskRegistry = new TaskRegistry({
   spillDir: SPILL_DIR,
   getMaxOutputChars: () => config.maxOutputChars || 32000
 });
+const fileCheckpointStore = createCheckpointStore({ directory: FILE_CHECKPOINT_DIR });
 
 function recordAudit(tool, detail, meta = {}) {
   const active = mcpCallContext.getStore();
@@ -116,7 +122,10 @@ function recordAudit(tool, detail, meta = {}) {
     active.detail = detail;
     return null;
   }
-  return auditLogger.log(tool, detail, meta);
+  const contextMeta = active
+    ? { requestId: active.requestId, principal: active.principal }
+    : {};
+  return auditLogger.log(tool, detail, { ...contextMeta, ...meta });
 }
 
 function resolveAllowedPath(targetPath) {
@@ -260,8 +269,12 @@ export const appContext = {
   configProxy,
   updateStateProxy,
   sanitizeToolResponse,
+  maskSecretValues,
   resolveGuardedPath,
   checkToolPolicy,
+  evaluateSecurityProfile,
+  mergeMonotonicPolicy,
+  isLoopbackHttpUrl,
   startAuditTrail,
   startReceiptLedger,
   startPressureGuard,
@@ -292,6 +305,7 @@ export const appContext = {
   applyTextPatch,
   performFilesystemTask,
   setupPatchBackupTarget,
+  saveGeneratedImage,
   locatePaths,
   scanTextMatches,
   buildCodeSkeleton,
@@ -327,6 +341,8 @@ export const appContext = {
   TMP_CAPTURES_DIR,
   TRASH_DIR,
   CHECKPOINT_DIR,
+  FILE_CHECKPOINT_DIR,
+  checkpointStore: fileCheckpointStore,
   AUDIT_LOG,
   BRAIN_DIR,
   SPILL_DIR,

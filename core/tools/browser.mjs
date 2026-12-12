@@ -6,7 +6,7 @@ import { defineTool, replyError, replyJson, replyText } from "./toolkit.mjs";
 export function registerBrowserTools(server) {
   const ctx = getAppContext();
   const {
-    http, path, z, invokeDesktopBridge, invokeBrowserBridge, reattachBrowserBridge, recordAudit, resolveAllowedPath, tasks
+    http, path, z, invokeDesktopBridge, invokeBrowserBridge, reattachBrowserBridge, recordAudit, resolveAllowedPath, tasks, isLoopbackHttpUrl, pilotLogger, IS_STDIO_MODE
   } = ctx;
   const config = ctx.configProxy;
   const updateState = ctx.updateStateProxy;
@@ -105,6 +105,9 @@ export function registerBrowserTools(server) {
       },
     run: async ({ action, args, reconnect, browserUrl }) => {
         recordAudit("browser_devtools", { action, reconnect, ...(browserUrl ? { browserUrl } : {}) });
+        if (browserUrl && !isLoopbackHttpUrl(browserUrl)) {
+          return replyError("browser_devtools", "浏览器调试地址仅允许 http(s)://127.0.0.1、localhost 或 [::1] 回环地址。");
+        }
         if (action === "upload_file") {
           const uploadPaths = [
             ...(typeof args?.filePath === "string" ? [args.filePath] : []),
@@ -125,6 +128,33 @@ export function registerBrowserTools(server) {
         }
         return await invokeBrowserBridge(action, args || {}, 60000);
       }
+  });
+
+  defineTool(server, {
+    name: "browser_ask_user",
+    description: "在自动化流程需要登录、二次验证、验证码或人工确认时发送桌面通知并交还控制权。",
+    inputSchema: {
+      reason: z.string().min(1).max(200).describe("需要人工处理的原因"),
+      instructions: z.string().max(1000).optional().default("").describe("给用户的操作说明"),
+      url: z.string().max(500).optional().default("").describe("当前页面地址，仅作为上下文展示"),
+      waitSec: z.number().int().min(0).max(45).optional().default(0)
+    },
+    run: async ({ reason, instructions, url, waitSec }) => {
+      recordAudit("browser_ask_user", { reason: reason.slice(0, 120), url: url.slice(0, 120), waitSec });
+      if (waitSec > 0) await new Promise((resolve) => setTimeout(resolve, waitSec * 1000));
+      // stdio 客户端通常没有可用桌面通知服务，明确返回人工接管状态供客户端提示。
+      const notified = !IS_STDIO_MODE && config.desktopNotifications !== false;
+      if (notified) pilotLogger?.logEvent("INFO", "browser", `等待人工浏览器操作：${reason.slice(0, 120)}`);
+      return replyJson({
+        ok: true,
+        handoffRequired: true,
+        notified,
+        reason,
+        instructions: instructions || null,
+        url: url || null,
+        nextStep: "请用户在已打开的浏览器标签页完成人工操作，确认后再继续。系统不会读取验证码或绕过登录安全。"
+      });
+    }
   });
 
 }

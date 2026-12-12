@@ -22,7 +22,7 @@ const DEFAULTS = Object.freeze({
 
 const MUTATING_TOOLS = new Set([
   "write_file", "edit_file", "batch_edit", "fs_manage", "git_action",
-  "run_shell", "run_script"
+  "run_shell", "run_script", "save_image_asset"
 ]);
 // 硬门阀生效时仍允许以下工具：它们只检查或重置本地门阀，
 // 不读写项目内容；否则客户端将只剩状态接口而无法恢复。
@@ -80,6 +80,7 @@ export function measureWriteBytes(toolName, args = {}) {
     return (Array.isArray(args.edits) ? args.edits : []).reduce((sum, edit) => sum + bytes(edit?.replacement), 0);
   }
   if (toolName === "local_memory" && args.action === "append") return bytes(args.entry);
+  if (toolName === "save_image_asset") return bytes(args.source);
   return 0;
 }
 

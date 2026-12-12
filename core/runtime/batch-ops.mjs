@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 
-import { runCapturedCommand, archiveOriginalText, locateTrimmedBlock, alignIndentation, guessNearestLine } from "./fs-ops.mjs";
+import { runCapturedCommand, archiveOriginalText, atomicWriteFilePreserveMode, locateTrimmedBlock, alignIndentation, guessNearestLine } from "./fs-ops.mjs";
 import { buildCodeSkeleton, locatePaths, ripgrepScan, scanTextMatches } from "./search-ops.mjs";
 import { accessSharedMemory } from "./memory-vision.mjs";
 
@@ -52,7 +53,15 @@ class BatchPatchPlanner {
     if (this.states.has(key)) return this.states.get(key);
     const buffer = fs.readFileSync(resolved);
     const bom = buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf;
-    const text = (bom ? buffer.subarray(3) : buffer).toString("utf8");
+    let text;
+    try {
+      if (buffer.length >= 2 && ((buffer[0] === 0xff && buffer[1] === 0xfe) || (buffer[0] === 0xfe && buffer[1] === 0xff)) || buffer.includes(0)) {
+        throw new Error("检测到 UTF-16 BOM 或二进制 NUL 字节");
+      }
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bom ? buffer.subarray(3) : buffer);
+    } catch (error) {
+      throw new Error(`拒绝编辑非 UTF-8 文件（${resolved}）：${error?.message || "非法 UTF-8 字节序列"}。`);
+    }
     const state = {
       filePath: resolved,
       original: buffer,
@@ -60,6 +69,8 @@ class BatchPatchPlanner {
       crlf: text.includes("\r\n"),
       text: text.replace(/\r\n/g, "\n"),
       bytesBefore: buffer.length,
+      sha256Before: crypto.createHash("sha256").update(buffer).digest("hex"),
+      originalMode: (() => { try { return fs.statSync(resolved).mode & 0o777; } catch { return null; } })(),
       edits: 0
     };
     this.states.set(key, state);
@@ -75,6 +86,9 @@ class BatchPatchPlanner {
         throw new Error(`第 ${index + 1} 项编辑的 target 必须是非空字符串。`);
       }
       const state = this.#stateFor(edit.filePath);
+      if (edit.expectedSha256 && state.sha256Before !== String(edit.expectedSha256).trim().toLowerCase()) {
+        throw new Error(`第 ${index + 1} 项编辑（${state.filePath}）SHA-256 冲突：期望 ${edit.expectedSha256}，实际 ${state.sha256Before}。`);
+      }
       const target = edit.target.replace(/\r\n/g, "\n");
       const replacement = String(edit.replacement ?? "").replace(/\r\n/g, "\n");
       const parts = state.text.split(target);
@@ -115,17 +129,35 @@ class BatchPatchPlanner {
     return state.bom ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), payload]) : payload;
   }
 
-  commit(dryRun) {
+  commit(dryRun, { rollbackOnFail = true, checkpointStore } = {}) {
+    const staged = [];
+    for (const state of this.states.values()) {
+      staged.push({ state, output: this.encode(state), backup: null });
+    }
+    if (!dryRun) {
+      for (const item of staged) {
+        item.backup = archiveOriginalText(item.state.filePath, item.state.original, item.state.originalMode);
+      }
+    }
+
+    // 在写入前持久化全部备份索引，中途断电仍可手动恢复。
+    const checkpoint = !dryRun && checkpointStore ? checkpointStore.create({
+      reason: "batch_edit",
+      files: staged.map(({ state, backup }) => ({ ...state, backupPath: backup }))
+    }) : null;
     const written = [];
     const summaries = [];
     try {
-      for (const state of this.states.values()) {
-        const output = this.encode(state);
+      for (const item of staged) {
+        const { state, output, backup } = item;
         if (!dryRun) {
-          written.push({ filePath: state.filePath, original: state.original, backup: archiveOriginalText(state.filePath, state.original) });
-          fs.writeFileSync(state.filePath, output);
+          // 备份期间外部编辑不允许被批量替换覆盖。
+          if (!fs.readFileSync(state.filePath).equals(state.original)) {
+            throw new Error("写入前 SHA-256 冲突，文件已被其他操作修改");
+          }
+          written.push({ filePath: state.filePath, original: state.original, originalMode: state.originalMode, backup });
+          atomicWriteFilePreserveMode(state.filePath, output, state.originalMode);
         }
-        const latest = written[written.length - 1];
         summaries.push({
           filePath: state.filePath,
           editsApplied: state.edits,
@@ -133,17 +165,29 @@ class BatchPatchPlanner {
           preservedBom: state.bom,
           bytesBefore: state.bytesBefore,
           bytesAfter: output.length,
-          ...(latest?.backup ? { backupPath: latest.backup } : {})
+          sha256Before: state.sha256Before,
+          sha256After: crypto.createHash("sha256").update(output).digest("hex"),
+          originalMode: state.originalMode,
+          ...(backup ? { backupPath: backup } : {})
         });
       }
     } catch (error) {
       let restored = 0;
+      const failedRollbacks = [];
       for (const item of written.reverse()) {
-        try { fs.writeFileSync(item.filePath, item.original); restored++; } catch {}
+        try {
+          // 用户关闭回滚时禁止虚报已恢复。
+          if (!rollbackOnFail) { continue; }
+          atomicWriteFilePreserveMode(item.filePath, item.original, item.originalMode);
+          restored++;
+        } catch (rbErr) {
+          failedRollbacks.push(`${item.filePath}: ${rbErr?.message || rbErr}`);
+        }
       }
-      throw new Error(`批量写入失败（${error?.message || error}）；已回滚 ${restored}/${written.length} 个文件。`);
+      const rbDetail = failedRollbacks.length ? `；回滚失败项：${failedRollbacks.join(" | ")}` : "";
+      throw new Error(`批量写入失败（${error?.message || error}）；已回滚 ${restored}/${written.length} 个文件${rbDetail}。`);
     }
-    return { ok: true, dryRun, totalEdits: this.details.length, files: summaries, details: this.details };
+    return { ok: true, dryRun, ...(checkpoint ? { checkpoint } : {}), totalEdits: this.details.length, files: summaries, details: this.details };
   }
 }
 
@@ -272,9 +316,15 @@ class SnapshotBuilder {
 export function readManyFiles(items, resolveAllowedPath, { maxTotalChars = 16000 } = {}) {
   const prepared = items.slice(0, 10).map((item) => {
     try {
+      if (!item || typeof item.filePath !== "string" || !item.filePath.trim()) throw new Error("filePath 必须是非空字符串。");
+      const requestedStart = item.startLine === undefined ? 1 : Number(item.startLine);
+      const requestedEnd = item.endLine === undefined ? requestedStart + 120 : Number(item.endLine);
+      if (!Number.isInteger(requestedStart) || requestedStart < 1 || !Number.isInteger(requestedEnd) || requestedEnd < requestedStart) {
+        throw new Error("行范围无效：startLine 和 endLine 必须是正整数，且 endLine 不得小于 startLine。");
+      }
       const resolved = resolveAllowedPath(item.filePath);
-      const start = Math.max(1, item.startLine || 1);
-      const end = Math.max(start, item.endLine || start + 120);
+      const start = requestedStart;
+      const end = requestedEnd;
       const lines = fs.readFileSync(resolved, "utf8").split(/\r?\n/);
       const body = lines.slice(start - 1, end).map((line, index) => `${start + index}: ${line}`).join("\n");
       return { ok: true, filePath: resolved, startLine: start, endLine: Math.min(end, lines.length), totalLines: lines.length, body };
@@ -303,10 +353,10 @@ export function readManyFiles(items, resolveAllowedPath, { maxTotalChars = 16000
   return { count: results.length, maxTotalChars, totalReturnedChars: used, results };
 }
 
-export function patchManyFiles(edits, resolveAllowedPath, { dryRun = false } = {}) {
+export function patchManyFiles(edits, resolveAllowedPath, { dryRun = false, rollbackOnFail = true, checkpointStore = null } = {}) {
   const planner = new BatchPatchPlanner(resolveAllowedPath);
   planner.plan(edits);
-  return planner.commit(dryRun);
+  return planner.commit(dryRun, { rollbackOnFail, checkpointStore });
 }
 
 export function outlineManyFiles(filePaths, resolveAllowedPath, { maxItemsPerFile = 60, maxTotalChars = 16000 } = {}) {

@@ -9,6 +9,7 @@ const CASE_FOLD = process.platform === "win32" || process.platform === "darwin";
 const PLACEHOLDER_PREFIX = /^(?:REPLACE_WITH_|YOUR_|EXAMPLE|DUMMY|TEST_|CHANGEME|PLACEHOLDER|REDACTED|xxxxxx|000000)/i;
 const ENV_NAME = /^[A-Z][A-Z0-9_]{2,}$/;
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+const SECURITY_PROFILE_RANK = Object.freeze({ readonly: 0, standard: 1, power: 2 });
 
 const MASK_RULES = [
   ["pem_key", /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]{10,16384}?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, () => "[REDACTED:pem_key]"],
@@ -25,15 +26,16 @@ const MASK_RULES = [
   ["jwt", /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, () => "[REDACTED:jwt]"],
   ["bearer", /(\bBearer\s+)([A-Za-z0-9._~+/-]{20,}=*)/gi, (_m, prefix, value) => PLACEHOLDER_PREFIX.test(value) ? `${prefix}${value}` : `${prefix}[REDACTED:bearer]`],
   ["url_password", /((?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^:\s/@]{1,64}:)([^@\s/]{4,128})(@)/gi, (_m, prefix, secret, tail) => PLACEHOLDER_PREFIX.test(secret) ? `${prefix}${secret}${tail}` : `${prefix}[REDACTED:url_password]${tail}`],
-  ["quoted_secret", /((?:^|[\s"'`,{])(?:[A-Z0-9_]*(?:API_KEY|SECRET_KEY|ACCESS_TOKEN|REFRESH_TOKEN|AUTH_TOKEN|PRIVATE_KEY|CLIENT_SECRET|BEARER_TOKEN|PASSWORD|PASSWD)|bearerToken|secretPath|geminiApiKey|visionGeminiApiKey|geminiCliApiKey)["']?\s*[:=]\s*)(["'])([^\s"'()[\]{}]{12,})(\2)/gim, (_m, prefix, quote, value) => SecretMasker.looksReal(value) ? `${prefix}${quote}[REDACTED:secret_value]${quote}` : _m],
-  ["env_secret", /^([ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]*(?:API_KEY|SECRET_KEY|ACCESS_TOKEN|REFRESH_TOKEN|AUTH_TOKEN|PRIVATE_KEY|CLIENT_SECRET|BEARER_TOKEN|PASSWORD|PASSWD)[ \t]*=[ \t]*)([^\s"'#;,()[\]{}]{12,})([ \t]*(?:#.*)?)$/gm, (_m, prefix, value, suffix) => !value.includes(".") && SecretMasker.looksReal(value) ? `${prefix}[REDACTED:secret_value]${suffix}` : _m]
+  ["quoted_secret", /((?:^|[\s"'`,{])(?:[A-Z0-9_]*(?:API_KEY|SECRET_KEY|ACCESS_TOKEN|REFRESH_TOKEN|AUTH_TOKEN|PRIVATE_KEY|CLIENT_SECRET|BEARER_TOKEN|PASSWORD|PASSWD)|token|secret|bearerToken|secretPath|geminiApiKey|visionGeminiApiKey|geminiCliApiKey)["']?\s*[:=]\s*)(["'])([^\s"'()[\]{}]{12,})(\2)/gim, (_m, prefix, quote, value) => SecretMasker.looksReal(value) ? `${prefix}${quote}[REDACTED:secret_value]${quote}` : _m],
+  ["env_secret", /^([ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]*(?:API_KEY|SECRET_KEY|ACCESS_TOKEN|REFRESH_TOKEN|AUTH_TOKEN|PRIVATE_KEY|CLIENT_SECRET|BEARER_TOKEN|PASSWORD|PASSWD)[ \t]*=[ \t]*)([^\s"'#;,()[\]{}]{12,})([ \t]*(?:#.*)?)$/gm, (_m, prefix, value, suffix) => !value.includes(".") && SecretMasker.looksReal(value) ? `${prefix}[REDACTED:secret_value]${suffix}` : _m],
+  ["yaml_secret", /^([ \t]*(?:-[ \t]+)?(?:[a-z0-9_.-]*(?:api[_-]?key|secret[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|private[_-]?key|client[_-]?secret|bearer[_-]?token|password|passwd)|secret|token)[ \t]*:[ \t]+)([^\s"'#;,()[\]{}]{8,})([ \t]*(?:#.*)?)$/gim, (_m, prefix, value, suffix) => value.startsWith("${") || value.includes("[REDACTED:") ? _m : `${prefix}[REDACTED:secret_value]${suffix}`]
 ];
 
 const BROWSER_STORE = /(?:[\\/](?:chrome|chromium|edge|brave|arc|opera|vivaldi)[^\\/]*[\\/]user data[\\/].*(?:login data|cookies|local state|web data|network[\\/]cookies)|[\\/]firefox[\\/]profiles[\\/][^\\/]+[\\/](?:logins\.json|key4\.db|cookies\.sqlite))$/i;
 
-const WRITE_TOOLS = new Set(["write_file", "edit_file", "batch_edit", "git_action", "cancel_task", "desktop_bring_to_front", "desktop_click", "desktop_drag", "desktop_type_text", "desktop_hotkey", "desktop_scroll", "desktop_run_steps"]);
-const SHELL_TOOLS = new Set(["run_shell", "run_script", "run_checks", "dispatch_antigravity", "dispatch_gemini_cli", "project_diagnostics", "git_action"]);
-const FS_ACTIONS = new Set(["mkdir", "move", "copy", "delete", "restore_backup"]);
+const WRITE_TOOLS = new Set(["browser_ask_user", "write_file", "edit_file", "batch_edit", "fs_manage", "save_image_asset", "git_action", "cancel_task", "desktop_bring_to_front", "desktop_click", "desktop_drag", "desktop_type_text", "desktop_hotkey", "desktop_scroll", "desktop_run_steps"]);
+const SHELL_TOOLS = new Set(["terminal_session", "mcp_hub", "run_shell", "run_script", "run_checks", "dispatch_antigravity", "dispatch_gemini_cli", "project_diagnostics", "git_action"]);
+const FS_ACTIONS = new Set(["mkdir", "move", "copy", "delete", "restore_backup", "restore_checkpoint"]);
 const MEMORY_ACTIONS = new Set(["append", "replace_section", "write"]);
 const MAINTENANCE_ACTIONS = new Set(["prune", "purge_tasks", "purge_captures", "purge_backups"]);
 const WINDOW_ACTIONS = new Set(["launch_app", "kill_app", "bring_to_front", "set_window_frame", "invoke_menu", "clipboard_write", "set_config", "set_value", "start_recording", "stop_recording", "replay_trajectory", "run_steps", "run_script"]);
@@ -78,8 +80,12 @@ class SecretMasker {
   }
 
   maskValue(value, enabled = true, depth = 0, visited = new WeakSet()) {
-    if (!enabled || depth > 8 || value === null || value === undefined) {
+    if (!enabled || value === null || value === undefined) {
       return { value, redactedCount: 0, types: [] };
+    }
+    // 极深数据直接折叠，避免栈溢出或未经脱敏透传。
+    if (depth > 48) {
+      return { value: "[REDACTED:depth]", redactedCount: 1, types: ["depth"] };
     }
     if (typeof value === "string") {
       const hit = this.maskText(value, true);
@@ -92,7 +98,11 @@ class SecretMasker {
     const types = new Set();
     const output = Array.isArray(value) ? [] : {};
     for (const [key, child] of Object.entries(value)) {
-      const masked = this.maskValue(child, true, depth + 1, visited);
+      // 结构化凭据不依赖字符串长度、形态或字段顺序。
+      const credential = /^(?:password|passwd|token|secret|authorization|(?:api|private|secret)[_-]?key|(?:auth|bearer|refresh|access)[_-]?token|client[_-]?secret|secretPath)$/i.test(key);
+      const masked = credential && typeof child === "string"
+        ? { value: "[REDACTED:secret_value]", redactedCount: 1, types: ["credential"] }
+        : this.maskValue(child, true, depth + 1, visited);
       output[key] = masked.value;
       count += masked.redactedCount;
       masked.types.forEach((type) => types.add(type));
@@ -158,9 +168,13 @@ class PathPolicy {
       files.push(path.join(this.userHome, ...parts));
     }
     if (this.dataDir) {
+      // 防止通过普通文件工具改写恢复记录或跨客户端读取状态。
+      for (const name of ["file_checkpoints", "edit_backups", "client-data", "handoff"]) {
+        dirs.push(path.join(this.dataDir, name));
+      }
       dirs.push(path.join(this.dataDir, "usage-profile"));
       dirs.push(path.join(this.dataDir, "usage-profiles"));
-      for (const name of ["config.json", "config.json.tmp", "oauth-state.json", "oauth-state.json.tmp", "tunnel-config.yml", "current-public-url.txt", "hud-accounts.json"]) {
+      for (const name of ["config.json", "config.json.tmp", "oauth-state.json", "oauth-state.json.tmp", "tunnel-config.yml", "current-public-url.txt", "current-quota-panel-url.txt", "hud-accounts.json"]) {
         files.push(path.join(this.dataDir, name));
       }
     }
@@ -184,8 +198,14 @@ class PathPolicy {
     for (const dir of this.rules.dirs) {
       if (this.#isInside(resolved, dir)) return { blocked: true, reason: `已拦截敏感凭据目录："${dir}"` };
     }
+    const normalizedResolved = normalizePath(resolved);
     for (const file of this.rules.files) {
-      if (normalizePath(resolved) === normalizePath(file)) return { blocked: true, reason: `已拦截敏感凭据文件："${file}"` };
+      const normalizedFile = normalizePath(file);
+      if (normalizedResolved === normalizedFile) return { blocked: true, reason: `已拦截敏感凭据文件："${file}"` };
+      // 敏感配置旁车文件可能携带同一份凭据，读取和写入都必须拦截。
+      if (normalizedResolved.startsWith(`${normalizedFile}.`) || normalizedResolved.startsWith(`${normalizedFile}~`)) {
+        return { blocked: true, reason: `已拦截敏感凭据旁车文件："${file}"` };
+      }
     }
     if (BROWSER_STORE.test(resolved)) {
       return { blocked: true, reason: "浏览器凭据与 Cookie 存储访问已被敏感路径防护拦截。" };
@@ -198,12 +218,19 @@ class PathPolicy {
     const resolved = path.resolve(targetPath);
     const roots = [...new Set((allowedRoots || []).flatMap((root) => {
       const normalized = normalizePath(root);
+      const candidates = [normalized];
+      const absRoot = path.resolve(root);
       try {
-        const real = normalizePath(fs.realpathSync(path.resolve(root)));
-        return real === normalized ? [normalized] : [normalized, real];
-      } catch {
-        return [normalized];
+        const real = normalizePath(fs.realpathSync(absRoot));
+        if (!candidates.includes(real)) candidates.push(real);
+      } catch {}
+      if (process.platform === "win32" && typeof fs.realpathSync?.native === "function") {
+        try {
+          const nativeReal = normalizePath(fs.realpathSync.native(absRoot));
+          if (!candidates.includes(nativeReal)) candidates.push(nativeReal);
+        } catch {}
       }
+      return candidates;
     }))];
     const insideRoots = (candidate) => {
       const normalized = normalizePath(candidate);
@@ -252,6 +279,20 @@ class PolicyGuard {
   static allow(name, args, policy) {
     const tool = String(name || "");
     const action = String(args?.action || "").toLowerCase();
+    const profile = evaluateSecurityProfile(policy.securityProfile, { readOnlyMode: policy.readOnlyMode });
+    // 共享设备和浏览器动作可能触发外部调用，在暂停及只读时统一拒绝。
+    const external = tool.startsWith("browser_") || tool === "vision_inspect";
+    const mutation = external || this.#isMutation(tool, action, args);
+    if (policy.pauseWrites && (mutation || SHELL_TOOLS.has(tool))) {
+      return { allowed: false, code: "WRITES_PAUSED", status: 423, reason: `策略已锁定（423 Locked）：写入和执行当前已暂停（${tool}）。` };
+    }
+    if (profile === "readonly" && mutation) {
+      return { allowed: false, code: "READ_ONLY", reason: `只读策略已拦截：${tool}。` };
+    }
+    const interactive = external || (tool.startsWith("desktop_") && mutation);
+    if (profile === "standard" && (interactive || this.#standardBlocked(tool, action, args))) {
+      return { allowed: false, code: "STANDARD_RESTRICTED", reason: `standard 策略已拦截执行类操作：${tool}。` };
+    }
     if (policy.disableShell) {
       const hit = this.#shellBlock(tool, action, args);
       if (hit) return { allowed: false, reason: `策略已拦截：${hit}` };
@@ -261,6 +302,31 @@ class PolicyGuard {
       if (hit) return { allowed: false, reason: `策略已拦截：${hit}` };
     }
     return { allowed: true, reason: null };
+  }
+
+  static #isMutation(tool, action, args) {
+    if (WRITE_TOOLS.has(tool) || SHELL_TOOLS.has(tool)) return true;
+    if (tool === "fs_manage" && FS_ACTIONS.has(action)) return true;
+    if (tool === "manage_process" && PROCESS_ACTIONS.has(action)) return true;
+    if (tool === "dispatch_agent" && action === "run") return true;
+    if (tool === "wait_task" && args?.sendInput !== undefined && args.sendInput !== "") return true;
+    if (tool === "local_memory" && MEMORY_ACTIONS.has(action)) return true;
+    if (tool === "desktop_window_control" && WINDOW_ACTIONS.has(action)) return true;
+    if (tool === "desktop_clipboard" && (action === "write" || args?.text !== undefined || args?.image_path || args?.file_path)) return true;
+    if (tool === "browser_cua" && BROWSER_ACTIONS.has(action)) return true;
+    if (tool === "browser_devtools" && (DEVTOOLS_ACTIONS.has(action) || args?.reconnect || args?.browserUrl)) return true;
+    if (tool === "terminal_session" && ["start", "send", "close"].includes(action)) return true;
+    if (tool === "mcp_hub" && ["call", "reconnect"].includes(action)) return true;
+    return CLICK_TOOLS.has(tool) && args?.click === true;
+  }
+
+  static #standardBlocked(tool, action, args) {
+    if (SHELL_TOOLS.has(tool) || tool === "terminal_session" || tool === "mcp_hub") return true;
+    if (tool === "dispatch_agent" && action === "run") return true;
+    if (tool === "wait_task" && args?.sendInput !== undefined && args.sendInput !== "") return true;
+    if (tool === "manage_process" && PROCESS_ACTIONS.has(action)) return true;
+    if (tool === "batch_edit" && (args?.verify || args?.verifyCommand)) return true;
+    return tool === "desktop_window_control" && WINDOW_SHELL_ACTIONS.has(action);
   }
 
   static #shellBlock(tool, action, args) {
@@ -305,7 +371,7 @@ class AuditTrail {
     try {
       if (fs.existsSync(file) && fs.statSync(file).size > this.maxBytes) {
         const backup = `${file}.1`;
-        try { fs.rmSync(backup, { force: true }); } catch {}
+        // 同目录 rename 直接替换上一份归档，避免先删后写的空档。
         fs.renameSync(file, backup);
       }
     } catch {}
@@ -321,6 +387,7 @@ class AuditTrail {
       tool: String(tool || "unknown"),
       ok: meta.ok !== false,
       durationMs: typeof meta.durationMs === "number" ? meta.durationMs : undefined,
+      requestId: meta.requestId || undefined,
       principal: meta.principal || undefined,
       redactedCount: meta.redactedCount || 0,
       blockedBy: meta.blockedBy || undefined,
@@ -443,6 +510,65 @@ class ReceiptLedger {
 }
 
 const masker = new SecretMasker();
+
+/**
+ * 规范化安全档位，未知非空值必须降级为只读以保持 fail-closed。
+ * @param {string|undefined|null} profile 配置中的安全档位
+ * @param {{readOnlyMode?: boolean}} options 兼容旧版只读开关
+ * @returns {string} power、standard 或 readonly
+ */
+export function evaluateSecurityProfile(profile, { readOnlyMode = false } = {}) {
+  if (readOnlyMode) return "readonly";
+  const normalized = String(profile ?? "power").trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(SECURITY_PROFILE_RANK, normalized) ? normalized : "readonly";
+}
+
+/**
+ * 只允许浏览器调试桥接使用本机回环 HTTP 地址，避免把远端内网请求当作本地调试端点。
+ * @param {string} rawUrl 待检查 URL
+ * @returns {boolean} 是否为回环 HTTP(S) 地址
+ */
+export function isLoopbackHttpUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    return !parsed.username && !parsed.password &&
+      new Set(["127.0.0.1", "localhost", "::1", "[::1]"]).has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 合并全局与客户端策略，只允许客户端进一步收紧权限。
+ * @param {object|string} globalPolicy 全局策略或安全档位
+ * @param {object|string} clientPolicy 客户端策略或安全档位
+ * @returns {object} 收紧后的完整策略
+ */
+export function mergeMonotonicPolicy(globalPolicy = {}, clientPolicy = {}) {
+  const global = typeof globalPolicy === "string" ? { securityProfile: globalPolicy } : (globalPolicy || {});
+  const client = typeof clientPolicy === "string" ? { securityProfile: clientPolicy } : (clientPolicy || {});
+  const globalProfile = evaluateSecurityProfile(global.securityProfile, { readOnlyMode: global.readOnlyMode });
+  const clientProfile = evaluateSecurityProfile(client.securityProfile, { readOnlyMode: client.readOnlyMode });
+  const profile = SECURITY_PROFILE_RANK[clientProfile] < SECURITY_PROFILE_RANK[globalProfile] ? clientProfile : globalProfile;
+  const globalGroups = Array.isArray(global.enabledToolGroups) ? global.enabledToolGroups.map(String) : [];
+  const clientGroups = Array.isArray(client.enabledToolGroups) ? client.enabledToolGroups.map(String) : [];
+  const enabledToolGroups = globalGroups.length === 0
+    ? clientGroups
+    : clientGroups.length === 0
+      ? globalGroups
+      : globalGroups.filter((group) => clientGroups.includes(group));
+  return {
+    ...global,
+    securityProfile: profile,
+    pauseWrites: Boolean(global.pauseWrites) || Boolean(client.pauseWrites),
+    disableShell: Boolean(global.disableShell) || Boolean(client.disableShell),
+    readOnlyMode: Boolean(global.readOnlyMode) || Boolean(client.readOnlyMode),
+    // 空配置代表全部开放，两个白名单无交集则用不可匹配的组显式拒绝。
+    enabledToolGroups: globalGroups.length && clientGroups.length && !enabledToolGroups.length
+      ? ["!none"] : enabledToolGroups
+  };
+}
 
 export function maskSecretValues(input, { enabled = true } = {}) {
   return masker.maskText(input, enabled);

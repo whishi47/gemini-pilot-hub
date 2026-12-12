@@ -108,22 +108,30 @@ export function registerAgentTools(server) {
       {
         action: z.enum(["list", "run", "list_skills", "read_skill"]).default("list").describe("操作类型"),
         agent: z.string().optional().describe("Agent 标识"),
+        source: z.string().optional().describe("同名技能所在来源目录"),
         prompt: z.string().optional().describe("任务指令"),
         workspaceDir: z.string().optional().default(DEFAULT_WORKSPACE).describe("工作目录"),
         model: z.string().optional().describe("模型名称"),
         timeoutSec: z.number().int().min(15).max(1800).optional().describe("超时秒数"),
         extraArgs: z.array(z.string()).max(12).optional().describe("附加参数")
       },
-    run: async ({ action, agent, prompt, workspaceDir, model, timeoutSec, extraArgs }) => {
+    run: async ({ action, agent, source, prompt, workspaceDir, model, timeoutSec, extraArgs }) => {
         if (action === "list_skills" || action === "read_skill") {
           const skills = collectSkillCatalog(readCurrentConfig());
           if (action === "list_skills") {
             recordAudit("dispatch_agent", { action, count: skills.length });
-            return replyJson({ ok: true, count: skills.length, skills: skills.map(({ name, description, path: p }) => ({ name, description, path: p })) });
+            return replyJson({ ok: true, count: skills.length, skills: skills.map(({ name, description, source, path: p }) => ({ name, description, source, path: p })) });
           }
           const wanted = String(agent || prompt || "").trim().toLowerCase();
           recordAudit("dispatch_agent", { action, skill: wanted });
-          const hit = wanted ? (skills.find((s) => s.name.toLowerCase() === wanted) || skills.find((s) => s.name.toLowerCase().includes(wanted))) : null;
+          const candidates = skills.filter((skill) => !source || skill.source === source);
+          const exact = candidates.filter((skill) => skill.name.toLowerCase() === wanted);
+          const matches = exact.length ? exact : candidates.filter((skill) => skill.name.toLowerCase().includes(wanted));
+          // 同名技能不能按目录先后顺序猜测调用目标。
+          if (wanted && matches.length > 1) {
+            return replyError("dispatch_agent", "匹配到多个技能，请指定完整名称和 source");
+          }
+          const hit = wanted && matches[0];
           if (!hit) {
             return replyError("dispatch_agent", `Skill '${wanted}' 不存在. Call dispatch_agent(action='list_skills') first.`);
           }
@@ -388,11 +396,13 @@ export function registerAgentTools(server) {
         } else if (child?.pid) {
           killed = await terminateProcessTree(child.pid, child);
         }
+        // 清理过程中任务可能自行结束，以持久化终态为准。
+        const finalTask = fetchTask(taskId);
         return replyJson({
-              ok: true,
+              ok: Boolean(finalTask) && finalTask.status !== "running",
               id: task.id,
               pid,
-              status: "cancelled",
+              status: finalTask?.status || "unknown",
               killed,
               ...(killed || child?.pid || customCancel ? {} : { note: "Process handle not owned by current hub instance (skipped PID kill to avoid killing a reused PID)." })
             });
@@ -417,9 +427,13 @@ export function registerAgentTools(server) {
         raw: z.boolean().optional().default(false),
         stdoutOffset: z.number().int().min(0).optional().default(0),
         stderrOffset: z.number().int().min(0).optional().default(0),
+        offsets: z.record(z.object({
+          stdoutOffset: z.number().int().nonnegative().optional(),
+          stderrOffset: z.number().int().nonnegative().optional()
+        })).optional().describe("按任务 ID 保存的独立增量位置"),
         sendInput: z.string().optional().describe("发送输入")
       },
-    run: async ({ taskId, taskIds, waitMode, maxWaitSec, pollMs, raw, stdoutOffset, stderrOffset, sendInput }) => {
+    run: async ({ taskId, taskIds, waitMode, maxWaitSec, pollMs, raw, offsets, stdoutOffset, stderrOffset, sendInput }) => {
         const hasMulti = Array.isArray(taskIds) && taskIds.length > 0;
         if (!taskId && !hasMulti) {
           return replyError("wait_task", "Either taskId or taskIds[] is required.");
@@ -463,8 +477,12 @@ export function registerAgentTools(server) {
             if (task.status === "running") runningIds.push(id);
             else completedIds.push(id);
   
-            const outRaw = task.stdoutTail || "(no stdout yet)";
-            const errRaw = task.stderrTail || "";
+            // 批量等待优先采用每个任务自己的游标，兼容原有统一游标。
+            const cursor = offsets?.[id];
+            const out = sliceNewOutput(task.stdoutTail, task.stdoutTotalChars, cursor?.stdoutOffset ?? stdoutOffset);
+            const err = sliceNewOutput(task.stderrTail, task.stderrTotalChars, cursor?.stderrOffset ?? stderrOffset);
+            const outRaw = out.text;
+            const errRaw = err.text;
             const outCompact = raw ? { compacted: false, text: outRaw } : condenseLogText(outRaw, { maxChars: perOutChars });
             const errCompact = raw ? { compacted: false, text: errRaw } : condenseLogText(errRaw, { maxChars: perErrChars });
             taskSummaries.push({
@@ -474,8 +492,9 @@ export function registerAgentTools(server) {
               cwd: task.cwd,
               startedAt: task.startedAt,
               finishedAt: task.finishedAt,
-              nextStdoutOffset: task.stdoutTotalChars ?? (task.stdoutTail || "").length,
-              nextStderrOffset: task.stderrTotalChars ?? (task.stderrTail || "").length,
+              nextStdoutOffset: out.nextOffset,
+              nextStderrOffset: err.nextOffset,
+              droppedBeforeTail: out.droppedBeforeTail || err.droppedBeforeTail,
               compacted: Boolean(outCompact.compacted || errCompact.compacted),
               output: outCompact.text,
               errors: errCompact.text

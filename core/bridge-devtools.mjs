@@ -1,6 +1,7 @@
 // Gemini Pilot Hub - Chrome DevTools 桥接。
 // SPDX-License-Identifier: AGPL-3.0-only
 import fs from "node:fs";
+import dns from "node:dns/promises";
 import os from "node:os";
 import path from "node:path";
 import { StdioMcpBridge } from "./bridge-stdio.mjs";
@@ -48,7 +49,16 @@ class BrowserBridge extends StdioMcpBridge {
     const base = String(url || "").replace(/\/+$/, "");
     if (!/^https?:\/\//i.test(base)) return null;
     try {
-      const response = await fetch(`${base}/json/version`, { signal: AbortSignal.timeout(timeout) });
+      const parsed = new URL(base);
+      const host = parsed.hostname.toLowerCase();
+      if (!new Set(["127.0.0.1", "localhost", "::1", "[::1]"]).has(host)) return null;
+      const addresses = await dns.lookup(host.replace(/^\[|\]$/g, ""), { all: true });
+      if (addresses.some((entry) => !new Set(["127.0.0.1", "::1"]).has(entry.address))) return null;
+    } catch {
+      return null;
+    }
+    try {
+      const response = await fetch(`${base}/json/version`, { signal: AbortSignal.timeout(timeout), redirect: "error" });
       if (!response.ok) return null;
       const info = await response.json();
       if (!info?.webSocketDebuggerUrl && !info?.Browser) return null;
@@ -78,9 +88,7 @@ class BrowserBridge extends StdioMcpBridge {
         mode = "browserUrl";
         attachedUrl = probed.base;
       } else if (!this.fallbackToLaunch) {
-        args.push("--browserUrl", this.browserUrl);
-        mode = "browserUrl-unverified";
-        attachedUrl = this.browserUrl;
+        throw new Error("浏览器调试地址未通过本机连接检查");
       } else {
         console.error(`[devtools-bridge] 调试端点 ${this.browserUrl} 不可达，回退到本地启动。`);
       }
@@ -151,12 +159,21 @@ export function readBrowserBridgeStatus() {
   return bridge.status();
 }
 
+// 连接重建与命令串行，前一次失败不影响后续调用。
+let queue = Promise.resolve();
+function enqueue(operation) {
+  const result = queue.then(operation);
+  queue = result.catch(() => undefined);
+  return result;
+}
+
+/** 根据指定调试地址重新连接，等待先前操作结束。 */
 export async function reattachBrowserBridge(overrideOpts = {}) {
-  return bridge.reattach(overrideOpts);
+  return enqueue(() => bridge.reattach(overrideOpts));
 }
 
 export async function invokeBrowserBridge(toolName, rawArgs = {}, timeoutMs = 60000) {
-  return bridge.invoke(toolName, rawArgs, timeoutMs);
+  return enqueue(() => bridge.invoke(toolName, rawArgs, timeoutMs));
 }
 
 export function detachBrowserBridge() {

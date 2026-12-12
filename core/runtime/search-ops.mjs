@@ -7,16 +7,17 @@ import { SHARED_EXCLUDES } from "./fs-ops.mjs";
 
 class GlobMatcher {
   constructor(pattern) {
-    const escaped = String(pattern || "*")
+    const normalizedPattern = String(pattern || "*").replaceAll("\\", "/");
+    const escaped = normalizedPattern
       .replace(/[.+^${}()|[\]\\]/g, "\\$&")
       .replace(/\*/g, ".*")
       .replace(/\?/g, ".");
-    this.pattern = pattern;
+    this.pattern = normalizedPattern;
     this.regex = new RegExp(`^${escaped}$`, "i");
   }
 
   matches(name, relative) {
-    return this.regex.test(name) || this.regex.test(relative);
+    return this.regex.test(String(name || "").replaceAll("\\", "/")) || this.regex.test(String(relative || "").replaceAll("\\", "/"));
   }
 }
 
@@ -187,7 +188,7 @@ class RipgrepAdapter {
     if (!isRegex) args.push("-F");
     args.push(filesOnly ? "-l" : "-n", ...(filesOnly ? [] : ["-m", String(Math.max(1, maxResults + 1))]));
     for (const name of [...SHARED_EXCLUDES, ...excludeDirs]) args.push("-g", `!**/${name}/**`);
-    if (fileGlob && fileGlob !== "*") args.push("-g", fileGlob);
+    if (fileGlob && fileGlob !== "*") args.push("-g", fileGlob.replaceAll("\\", "/"));
     args.push("-e", query, ".");
     const result = spawnSync(rgPath, args, { cwd: rootDir, encoding: "utf8", windowsHide: true, timeout: maxScanMs, maxBuffer: 16 * 1024 * 1024 });
     if (result.error || (result.status !== 0 && result.status !== 1)) return null;
@@ -214,14 +215,17 @@ export function locatePaths({ rootDir, pattern = "*", maxResults = 100, excludeD
   const files = [];
   const visit = {
     total: () => files.length,
-    limit: maxResults,
+    limit: maxResults + 1,
     file(full, name) {
       const relative = path.relative(rootDir, full).replace(/\\/g, "/");
       if (matcher.matches(name, relative)) files.push(relative);
     }
   };
   const walker = new DirectoryWalker({ rootDir, excludes: excludeDirs, maxDirs: maxDirsScanned, maxMs: maxScanMs });
-  const reason = walker.traverse(visit);
+  // 取第 N+1 项才能区别恰好满页与还有余项。
+  const stopped = walker.traverse(visit);
+  const reason = files.length > maxResults ? "maxResults" : stopped;
+  files.splice(maxResults);
   return {
     rootDir,
     pattern,
@@ -236,18 +240,20 @@ export function locatePaths({ rootDir, pattern = "*", maxResults = 100, excludeD
 export function scanTextMatches({ rootDir, query, isRegex = false, caseSensitive = false, fileGlob = "*", maxResults = 80, excludeDirs = [], contextLines = 0, filesOnly = false, maxFilesScanned = 8000, maxScanMs = 15000 }) {
   if (!fs.existsSync(rootDir)) throw new Error(`目录不存在：${rootDir}`);
   if (typeof query !== "string" || !query) throw new Error("query 必须是非空字符串。");
-  const scanner = new TextScanner({ query, isRegex, caseSensitive, contextLines, maxResults, maxFiles: maxFilesScanned });
+  const scanner = new TextScanner({ query, isRegex, caseSensitive, contextLines, maxResults: maxResults + 1, maxFiles: maxFilesScanned });
   const matcher = new GlobMatcher(fileGlob);
   const visit = {
     total: () => scanner.total(),
-    limit: maxResults,
+    limit: maxResults + 1,
     file(full, name) {
       if (!matcher.matches(name, path.relative(rootDir, full).replace(/\\/g, "/"))) return;
       scanner.file(full, path.relative(rootDir, full).replace(/\\/g, "/"));
     }
   };
   const walker = new DirectoryWalker({ rootDir, excludes: excludeDirs, maxDirs: maxFilesScanned, maxMs: maxScanMs });
-  const reason = walker.traverse(visit) || (scanner.filesSearched >= maxFilesScanned ? "maxFilesScanned" : null);
+  const stopped = walker.traverse(visit) || (scanner.filesSearched >= maxFilesScanned ? "maxFilesScanned" : null);
+  const reason = scanner.matches.length > maxResults ? "maxResults" : stopped;
+  scanner.matches.splice(maxResults);
   return {
     rootDir,
     query,

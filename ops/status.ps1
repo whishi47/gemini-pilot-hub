@@ -7,6 +7,7 @@ $CoreDir = Join-Path $AppDir 'core'
 $ConfigPath = Join-Path $CoreDir 'config.json'
 $LogsDir = Join-Path $CoreDir 'logs'
 $UrlFile = Join-Path $CoreDir 'current-public-url.txt'
+$QuotaUrlFile = Join-Path $CoreDir 'current-quota-panel-url.txt'
 $Port = 28790
 $DaemonTask = 'GeminiPilotDaemon'
 $WatchdogTask = 'GeminiPilotWatchdog'
@@ -36,6 +37,21 @@ if (Test-Path $ConfigPath) {
 }
 if (-not $Url -and (Test-Path $UrlFile)) { $Url = (Get-Content $UrlFile -Raw -Encoding UTF8).Trim() }
 if ($Url) { Write-Host ('  ' + $Url) } else { Write-Host '  No public endpoint configured (local only).' -ForegroundColor DarkGray }
+
+Write-Host ''
+Write-Host '=== 2b. Cross-platform quota panel ===' -ForegroundColor Cyan
+$QuotaUrl = ''
+if (Test-Path $ConfigPath) {
+  try {
+    if ($cfg.authMode -eq 'oauth2') {
+      if ($cfg.publicDomain) { $QuotaUrl = "https://$($cfg.publicDomain)/quota-panel" }
+    } elseif ($cfg.publicDomain -and $cfg.secretPath) {
+      $QuotaUrl = "https://$($cfg.publicDomain)$($cfg.secretPath)/quota"
+    }
+  } catch {}
+}
+if (-not $QuotaUrl -and (Test-Path $QuotaUrlFile)) { $QuotaUrl = (Get-Content $QuotaUrlFile -Raw -Encoding UTF8).Trim() }
+if ($QuotaUrl) { Write-Host ('  ' + $QuotaUrl) } else { Write-Host '  No public quota panel endpoint configured (local only).' -ForegroundColor DarkGray }
 
 Write-Host ''
 Write-Host '=== 3. Today logs ===' -ForegroundColor Cyan

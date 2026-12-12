@@ -383,6 +383,7 @@ class OAuthGateway {
     return {
       issuer: origin,
       authorization_endpoint: `${origin}/oauth/authorize`,
+      revocation_endpoint: `${origin}/oauth/revoke`,
       token_endpoint: `${origin}/oauth/token`,
       registration_endpoint: `${origin}/oauth/register`,
       response_types_supported: ["code"],
@@ -554,6 +555,7 @@ class OAuthGateway {
   #newAccessToken(client, scope, accessTtl, refreshTtl, refreshHash) {
     const token = urlToken(32);
     this.store.issueToken(digest(token), {
+      grantId: urlToken(16),
       client_id: client.client_id,
       client_name: client.client_name,
       scope,
@@ -629,11 +631,13 @@ class OAuthGateway {
       }
       const nextRefresh = rotateRefresh ? urlToken(32) : rawRefresh;
       const nextRefreshHash = rotateRefresh ? digest(nextRefresh) : oldRefreshHash;
+      old.grantId ??= urlToken(16);
       old.superseded = true;
       old.refreshHash = null;
       old.expiresAt = Math.min(old.expiresAt || Date.now(), Date.now() + 5 * 60 * 1000);
       const access = urlToken(32);
       this.store.issueToken(digest(access), {
+        grantId: old.grantId,
         client_id: old.client_id,
         client_name: old.client_name,
         scope: old.scope,
@@ -677,10 +681,19 @@ class OAuthGateway {
     return count;
   }
 
+  /** 按授权链撤销，刷新前仍处于宽限期的访问令牌也立即失效。 */
   revokeTokenByHash(hash) {
-    const existed = Boolean(this.store.token(hash));
-    if (existed) this.store.dropToken(hash);
-    return existed;
+    const record = this.store.token(hash);
+    if (!record) { return false; }
+    for (const [key, item] of Object.entries(this.store.data.tokens)) {
+      // 老版本未分配授权标识时只撤销精确命中的记录。
+      if (key === hash || (record.grantId && item.grantId === record.grantId)) {
+        delete this.store.data.tokens[key];
+      }
+    }
+    this.store.persist();
+    this.#audit("oauth_grant_revoked", { client_id: record.client_id });
+    return true;
   }
 
   getStatus() {
@@ -727,6 +740,18 @@ class OAuthGateway {
     if (pathname === "/oauth/register" && req.method === "POST") return this.#register(req, res, origin);
     if (pathname === "/oauth/authorize" && req.method === "GET") return this.#authorizeGet(req, res, url, origin);
     if (pathname === "/oauth/authorize" && req.method === "POST") return this.#authorizePost(req, res, url, origin);
+    // 访问与刷新令牌均可撤销，不对调用方暴露令牌是否存在。
+    if (pathname === "/oauth/revoke" && req.method === "POST") {
+      const body = await readBody(req);
+      const hash = digest(String(body.token || ""));
+      const key = this.store.findByRefreshHash(hash)?.accessHash || hash;
+      const record = this.store.token(key);
+      if (record && (!body.client_id || body.client_id === record.client_id)) {
+        this.revokeTokenByHash(key);
+      }
+      writeJson(res, 200, {});
+      return true;
+    }
     if (pathname === "/oauth/token" && req.method === "POST") return this.#token(req, res);
     return false;
   }
