@@ -9,9 +9,8 @@ import { buildCodeSkeleton, locatePaths, ripgrepScan, scanTextMatches } from "./
 import { accessSharedMemory } from "./memory-vision.mjs";
 
 class QuotaAllocator {
-  constructor(total, { minQuota = 0 } = {}) {
+  constructor(total) {
     this.total = Math.max(0, total);
-    this.minQuota = minQuota;
     this.quotas = new Map();
   }
 
@@ -194,37 +193,34 @@ class BatchPatchPlanner {
 }
 
 class SearchAggregator {
-  static shrink(kind, data, quota) {
-    const full = { kind, ok: true, ...data };
-    if (JSON.stringify(full).length <= quota) return { item: full, size: JSON.stringify(full).length };
-    const reduced = { ...data, truncated: true };
-    if (kind === "grep" && Array.isArray(data.matches)) {
-      const kept = [];
-      let used = 220;
-      for (const match of data.matches) {
-        if (used + match.length + 4 > quota && kept.length) break;
-        kept.push(match);
-        used += match.length + 4;
-      }
-      reduced.matches = kept;
-      reduced.matchCount = kept.length;
-      reduced.totalMatchesBeforeQuota = data.matches.length;
-    } else if (kind === "find" && Array.isArray(data.files)) {
-      const kept = [];
-      let used = 220;
-      for (const file of data.files) {
-        if (used + file.length + 4 > quota && kept.length) break;
-        kept.push(file);
-        used += file.length + 4;
-      }
-      reduced.files = kept;
-      reduced.count = kept.length;
-      reduced.totalFilesBeforeQuota = data.files.length;
-    } else if (kind === "git" && typeof data.output === "string") {
-      reduced.output = data.output.slice(0, Math.max(120, quota - 180)) + "\n... [配额截断]";
+  /** 按实际 JSON 长度分配每项预算，错误、路径、转义符及截断标记都需计入。 */
+  static shrink(entry, quota) {
+    const { kind, ok, data, rawSize } = entry;
+    const full = ok ? { kind, ok, ...data } : entry.errObj;
+    if (rawSize <= quota) { return full; }
+
+    // 过长的元数据可省略，始终保留每个子项的成败及结果类型。
+    const key = !ok ? "error" : kind === "grep" ? "matches" : kind === "find" ? "files" : "output";
+    const value = full[key];
+    const countKey = kind === "grep" ? "matchCount" : "count";
+    const base = { ...full, truncated: true };
+    if (Array.isArray(value)) {
+      base[kind === "grep" ? "totalMatchesBeforeQuota" : "totalFilesBeforeQuota"] = value.length;
     }
-    const item = { kind, ok: true, ...reduced };
-    return { item, size: JSON.stringify(item).length };
+    const candidate = (metadata, n) => ({
+      ...metadata, [key]: value.slice(0, n), ...(Array.isArray(value) ? { [countKey]: n } : {})
+    });
+    const fits = item => JSON.stringify(item).length <= quota;
+    const metadata = fits(candidate(base, 0)) ? base : {kind, ok, truncated:true};
+    // 二分找出可容纳的完整条目数或文本前缀，避免按估算值保留超长首条。
+    let low = 0;
+    let high = Math.min(quota, value.length);
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (fits(candidate(metadata, mid))) { low = mid; }
+      else { high = mid - 1; }
+    }
+    return candidate(metadata, low);
   }
 
   static async query(item, resolveAllowedPath, rgPath) {
@@ -369,7 +365,7 @@ export function outlineManyFiles(filePaths, resolveAllowedPath, { maxItemsPerFil
       return { ok: false, filePath: rawPath, error: error?.message || String(error) };
     }
   });
-  const allocator = new QuotaAllocator(maxTotalChars, { minQuota: 80 })
+  const allocator = new QuotaAllocator(maxTotalChars)
     .allocate(prepared.filter((entry) => entry.ok), (entry) => (entry.res.outline || "").length);
   let used = 0;
   let truncatedCount = 0;
@@ -403,19 +399,10 @@ export async function searchManyQueries(queries, resolveAllowedPath, { maxTotalC
       prepared.push({ ok: false, kind: query.kind, errObj: failed, rawSize: JSON.stringify(failed).length });
     }
   }
-  const allocator = new QuotaAllocator(maxTotalChars, { minQuota: 300 })
-    .allocate(prepared.filter((entry) => entry.ok), (entry) => entry.rawSize);
-  let used = 0;
-  const results = prepared.map((entry) => {
-    if (!entry.ok) {
-      used += entry.rawSize;
-      return entry.errObj;
-    }
-    const reduced = SearchAggregator.shrink(entry.kind, entry.data, allocator.get(entry) ?? maxTotalChars);
-    used += reduced.size;
-    return reduced.item;
-  });
-  return { count: results.length, usedChars: used, maxTotalChars, results };
+  const allocator = new QuotaAllocator(maxTotalChars).allocate(prepared, entry => entry.rawSize);
+  const results = prepared.map(entry => SearchAggregator.shrink(entry, allocator.get(entry)));
+  const usedChars = results.reduce((used, item) => used + JSON.stringify(item).length, 0);
+  return { count: results.length, usedChars, maxTotalChars, results };
 }
 
 export async function assembleProjectSnapshot(projectDir, options = {}) {

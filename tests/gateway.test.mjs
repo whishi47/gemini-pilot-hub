@@ -65,6 +65,56 @@ test("检索不能通过父目录读取受保护的配置，批量失败须中�
     assert.equal(body(result).invokedSteps,1);
     assert.ok(result.isError);
 });
+test("递归操作必须在写入前校验每个子路径", async () => {
+    const sourcePath = path.join(root,"folder");
+    const destPath = path.join(root,"copy");
+    const blocked = path.join(sourcePath,"restricted.txt");
+    fs.mkdirSync(sourcePath);
+    fs.writeFileSync(blocked,"sample");
+    ctx.config.blockedPaths = [blocked];
+    try {
+        for (const action of ["copy","move","delete"]) {
+            assert.equal((await call("fs_manage",{action,sourcePath,destPath})).isError,true);
+            assert.equal(fs.existsSync(destPath),false);
+            assert.equal(fs.readFileSync(blocked,"utf8"),"sample");
+        }
+    } finally { ctx.config.blockedPaths = []; }
+});
+
+test("批量等待独立游标和磁盘终态，其他客户端的任务不可见", async () => {
+    const one = {id:"pilot_alpha",status:"done",stdoutTail:"一二三",stderrTail:"abc"};
+    const two = {id:"pilot_beta",status:"done",stdoutTail:"1234",stderrTail:"xyz"};
+    const other = {id:"pilot_hidden",status:"done",clientId:"other",stdoutTail:"private"};
+    for (const task of [one,two,other]) { ctx.storeTask(task); }
+    fs.writeFileSync(path.join(ctx.TASKS_DIR,one.id + ".json"), JSON.stringify({...one,status:"failed"}));
+    const response = body(await call("wait_task", {
+        taskIds:[one.id,two.id,other.id], raw:true,
+        offsets:{[one.id]:{stdoutOffset:1,stderrOffset:2},[two.id]:{stdoutOffset:3}}
+    }));
+    assert.equal(response.tasks[0].status,"failed");
+    assert.equal(response.tasks[0].output,"二三");
+    assert.equal(response.tasks[0].errors,"c");
+    assert.equal(response.tasks[1].output,"4");
+    assert.deepEqual(response.missingIds,[other.id]);
+    assert.equal((await call("cancel_task",{taskId:other.id})).isError,true);
+});
+
+test("本实例启动的任务可取消，再次读取或取消保持终态", async () => {
+    const task = ctx.startAsyncJob({prefix:"pilot",exe:process.execPath,cwd:root,
+        args:["-e","setInterval(()=>{},1000)"],timeoutMs:30000});
+    const result = body(await call("cancel_task",{taskId:task.id}));
+    assert.equal(result.status,"cancelled");
+    assert.ok(result.killed);
+    assert.equal(body(await call("get_task_status",{taskId:task.id})).status,"cancelled");
+    assert.equal(body(await call("cancel_task",{taskId:task.id})).status,"cancelled");
+});
+
+test("浏览器调试地址在尝试连接之前拒绝非回环目标", async () => {
+    const res = await call("browser_devtools",{action:"list_pages",browserUrl:"https://example.invalid"});
+    assert.ok(res.isError);
+    assert.match(res.content[0].text,/回环/);
+});
+
 test("拒绝递归、歧义别名和未解析引用，裁剪后仍返回 JSON", async () => {
     const read = { tool: "load_guard_status" };
     for (const steps of [

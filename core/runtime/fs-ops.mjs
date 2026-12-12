@@ -358,19 +358,41 @@ class BackupVault {
   }
 }
 
+/** 递归文件操作开始前复核源和映射目标，防止借父目录搬运受保护的子项。 */
+function checkTree(source, destination, resolveAllowedPath) {
+  const pending = [source];
+  while (pending.length) {
+    const current = pending.pop();
+    // 不跟随链接遍历，真实目标由统一的路径策略校验。
+    if (!fs.lstatSync(current).isDirectory()) { continue; }
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const child = resolveAllowedPath(path.join(current, entry.name));
+      if (destination) { resolveAllowedPath(path.join(destination, path.relative(source, child))); }
+      if (entry.isDirectory()) { pending.push(child); }
+    }
+  }
+}
+
 class FileTaskRunner {
   constructor(vault) {
     this.vault = vault;
   }
 
   restore({ sourcePath, destPath, resolveAllowedPath }) {
-    const root = path.resolve(this.vault.directory).toLowerCase() + path.sep;
+    const canonical = value => process.platform === "win32" ? value.toLowerCase() : value;
+    const root = canonical(path.resolve(this.vault.directory)) + path.sep;
     const backup = path.resolve(String(sourcePath || ""));
-    if (!backup.toLowerCase().startsWith(root) || !backup.toLowerCase().endsWith(".bak")) {
+    if (canonical(path.dirname(backup) + path.sep) !== root || !backup.toLowerCase().endsWith(".bak")) {
       throw new Error(`restore_backup 仅接受备份目录内的 .bak 文件（${this.vault.directory}）。`);
     }
     if (!fs.existsSync(backup)) throw new Error(`备份文件不存在：${backup}`);
+    // 备份区只接受自身生成的普通文件，不从链接解析原文或元数据。
+    if (fs.lstatSync(backup).isSymbolicLink() || (fs.existsSync(`${backup}.json`) && fs.lstatSync(`${backup}.json`).isSymbolicLink())) {
+      throw new Error("备份不能是符号链接");
+    }
     const verified = this.vault.verifyBackup(backup, { allowLegacy: true });
+    // 指定其他恢复目的地时，原始文件也须处于当前授权范围内。
+    if (verified.originalPath) { resolveAllowedPath(verified.originalPath); }
     const target = resolveAllowedPath(destPath || verified.originalPath || this.vault.restoreSource(backup));
     if (!target) throw new Error("无法确定恢复目标，请提供 destPath。");
     const targetMode = verified.originalMode ?? readMode(target);
@@ -387,7 +409,11 @@ class FileTaskRunner {
       return { ok: true, action, path: source };
     }
     if (!fs.existsSync(source)) throw new Error(`源路径不存在：${source}`);
-    if (action === "delete") return this.#delete(source, { backupOnDelete, trashDir, action });
+    if (action === "delete") {
+      // 删除和移入回收站都影响全部子项。
+      checkTree(source, null, resolveAllowedPath);
+      return this.#delete(source, { backupOnDelete, trashDir, action });
+    }
     if (!destPath) throw new Error(`action='${action}' 需要 destPath。`);
     const destination = resolveAllowedPath(destPath);
     const folded = process.platform === "win32" ? (value) => value.toLowerCase() : (value) => value;
@@ -399,6 +425,9 @@ class FileTaskRunner {
     if (source !== destination && fs.existsSync(destination) && !overwrite) {
       throw new Error(`目标已存在（设置 overwrite=true 可覆盖）：${destination}`);
     }
+    checkTree(source, destination, resolveAllowedPath);
+    // 覆盖已有目录可能移除未在源目录出现的条目。
+    if (overwrite && fs.existsSync(destination)) { checkTree(destination, null, resolveAllowedPath); }
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     if (action === "copy") {
       fs.cpSync(source, destination, { recursive: true, force: overwrite });
@@ -608,8 +637,10 @@ export function applyTextPatch({ filePath, target, replacement, replaceAll = fal
   const backup = dryRun ? null : backups.archive(filePath, buffer, originalMode);
   let verifyResult = null;
   if (!dryRun) {
+    // 备份期间若有其他进程改动原件，则不进入写入和回滚步骤。
+    if (!fs.readFileSync(filePath).equals(buffer)) { throw new Error("写入前 SHA-256 冲突"); }
     try {
-      atomicWriteFilePreserveMode(filePath, output, originalMode);
+      atomicWriteFilePreserveMode(filePath, output, originalMode); // 先提交后校验
       if (verify) {
         const written = fs.readFileSync(filePath);
         verifyResult = { ok: sha256Of(written) === sha256Of(output), sha256: sha256Of(written) };

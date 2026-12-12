@@ -8,7 +8,7 @@ import { isToolEnabledForGroups } from "../core/tools/tool-groups.mjs";
 import { applyTextPatch, setupPatchBackupTarget, createCheckpointStore } from "../core/runtime/fs-ops.mjs";
 import { ConfigManager } from "../core/server/config-store.mjs";
 import { writeUtf8File } from "../core/runtime/fs-ops.mjs";
-import { readManyFiles, patchManyFiles } from "../core/runtime/batch-ops.mjs";
+import { readManyFiles, patchManyFiles, searchManyQueries } from "../core/runtime/batch-ops.mjs";
 import { locatePaths, scanTextMatches } from "../core/runtime/search-ops.mjs";
 import { extractFileLineSlice } from "../core/server/text-reader.mjs";
 import { TaskRegistry } from "../core/server/task-registry.mjs";
@@ -129,6 +129,18 @@ test("写入摘要冲突和批量读取小预算均保持边界", t => {
     const read = readManyFiles([{filePath},{filePath}],String,{maxTotalChars:50});
     assert.equal(read.results[0].ok,true);
     assert.ok(read.totalReturnedChars <= 50);
+});
+
+test("混合搜索的错误项和长路径也计入总返回预算", async t => {
+    const rootDir = fixture(t);
+    fs.writeFileSync(path.join(rootDir,"demo.txt"),"keyword" + "x".repeat(250));
+    const queries = Array.from({length:10}, (_,i) => ({
+        kind:"grep",query:"keyword",rootDir:i % 2 ? rootDir : path.join(rootDir,"missing".repeat(40))
+    }));
+    const result = await searchManyQueries(queries,String,{maxTotalChars:1000});
+    assert.ok(result.usedChars <= result.maxTotalChars);
+    assert.equal(result.usedChars,result.results.reduce((n,entry)=>n + JSON.stringify(entry).length,0));
+    assert.equal(result.results.filter(item=>item.ok).length,5);
 });
 
 test("异步任务分片解码及大日志关闭后可立即读取", async t => {
