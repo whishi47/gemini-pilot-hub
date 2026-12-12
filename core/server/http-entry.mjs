@@ -6,6 +6,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { collectQuotaPanelData, renderQuotaPanelHtml } from "../runtime/quota-panel.mjs";
 import { buildOpenApiSpec, handleRestToolCall, resolveClientPolicy } from "./openapi-entry.mjs";
+import { mcpHub } from "../tools/mcp-hub.mjs";
 import { terminals } from "../tools/terminal.mjs";
 import { buildToolServer } from "../tools/index.mjs";
 import { getAppContext } from "./app-context.mjs";
@@ -369,7 +370,7 @@ export class PilotHttpGateway {
   }
 
   async cleanupBridges() {
-    await terminals.closeAll();
+    await Promise.allSettled([terminals.closeAll(), mcpHub.closeAll()]);
     try { this.ctx.detachDesktopBridge?.(); } catch {}
     try { this.ctx.detachBrowserBridge?.(); } catch {}
   }

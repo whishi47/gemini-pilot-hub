@@ -3,6 +3,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { acquireResourceLock } from "../server/openapi-entry.mjs";
 import { measureWriteBytes } from "../rate-guard.mjs";
+import { registerMcpHubTools } from "./mcp-hub.mjs";
 import { registerSystemTools } from "./system.mjs";
 import { registerTerminalTools } from "./terminal.mjs";
 import { registerPipelineTools } from "./pipeline.mjs";
@@ -29,7 +30,11 @@ export function buildToolServer(ctx, requestContext = {}) {
 
   const registered = new Set();
   const policy = () => ctx.mergeMonotonicPolicy(config, requestContext.policy);
-  const available = (name) => registered.has(name) && isToolEnabledForGroups(name, policy().enabledToolGroups);
+  const available = (name) => {
+    // 可选聚合器未开启时同时隐藏列表项和调用入口。
+    if (name === "mcp_hub" && config.mcpHub?.enabled !== true) { return false; }
+    return registered.has(name) && isToolEnabledForGroups(name, policy().enabledToolGroups);
+  };
   const rawTool = server.tool.bind(server);
   server.tool = (...args) => {
     const toolName = args[0];
@@ -93,6 +98,7 @@ export function buildToolServer(ctx, requestContext = {}) {
   registerExecTools(server);
   registerTerminalTools(server);
   registerSystemTools(server);
+  registerMcpHubTools(server);
   registerPipelineTools(server, {
     isToolAvailable: (name) => available(name) && !["run_pipeline", "load_guard_recover", "mcp_hub"].includes(name),
     invokeInternalTool: (name, args, extra) => server.server._requestHandlers.get("tools/call")(

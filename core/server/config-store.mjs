@@ -23,6 +23,7 @@ export function buildDefaultConfig({ userHome, localAppData, isWin }) {
     pauseWrites: false,
     enabledToolGroups: [],
     openapiEnabled: false,
+    mcpHub: {enabled: false, servers: {}, configFiles: []},
     clientPaths: {},
     allowedOrigins: [],
     metricsEnabled: true,
