@@ -9,7 +9,7 @@
 通过开源 MCP 服务，在 Gemini 对话中读写代码、运行测试、调试浏览器和调度本地 Agent。
 
 <p>
-  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-v1.2.0-2563eb?style=flat-square" alt="Version v1.2.0" /></a>
+  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-v1.3.0-2563eb?style=flat-square" alt="Version v1.3.0" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-16a34a?style=flat-square" alt="License AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0ea5e9?style=flat-square" alt="Cross Platform" />
@@ -158,11 +158,26 @@ flowchart LR
 | `browser` | 3 | 浏览器控制和人工接管 |
 | `mcp_hub` | 1 | 可选的外部 stdio 聚合，默认关闭 |
 
-`enabledToolGroups` 为空数组时不限制工具组。配置 `clientPaths` 时，以独立的随机路径作为键，值中指定唯一的 `clientId`、独立的 `bearerToken`、`securityProfile` 和 `enabledToolGroups`。每个客户端的权限和工具组只能在全局配置上收紧。`local_memory` 和 `project_bootstrap` 使用该客户端自己的记忆文件，只有显式指定 `scope: "handoff"` 才读写共享交接记录。
+在 `clientPaths` 中为每个客户端生成随机路径、唯一的小写 `clientId` 和独立的 `bearerToken`。以下字段可以合并到已有的客户端配置中，让审查人员只在一个项目内列目录、搜索和读文件。请按实际位置替换示例目录。
+
+```json
+{
+  "securityProfile": "readonly",
+  "allowedRoots": ["D:/projects/review"],
+  "enabledToolGroups": ["core"],
+  "enabledTools": ["list_dir", "grep_search", "read_file"]
+}
+```
+
+- 全局与客户端的工具组、单项工具清单取交集。省略 `enabledTools` 时沿用工具组，`enabledTools: []` 关闭全部工具。`enabledToolGroups: []` 沿用原有含义，表示不限制分组。
+- 客户端省略 `allowedRoots` 时继承全局目录，显式空数组拒绝文件访问。指定目录须为绝对路径，文件与链接目标都要满足两层授权。全局 `allowAllPaths: true` 仍保留客户端限制。运行 `npm run doctor` 检查配置。
+- `local_memory` 和 `project_bootstrap` 使用独立路径对应的私有记忆。显式指定 `scope: "handoff"` 才读写共享交接记录。命令、终端及外部程序使用宿主系统权限，详见[安全说明](./SECURITY.md)。
 
 ### 常用操作
 
 - `run_pipeline` 接收 1 至 15 个 `steps`。每步指定 `tool`、`arguments` 和可选的 `id`，后续步骤可通过 `{{steps.read.text}}` 引用别名为 `read` 的结果。每步都检查权限，整条流水线计一次调用，累计写入字节。默认遇错停止，可用 `returnAllSteps` 和 `maxOutputChars` 控制输出。
+- 轮询 `get_task_status` 或 `wait_task` 时传 `summaryOnly: true`，只取任务状态、时间、退出码与累计输出字符数。简报优先于 `raw`，不返回日志或新游标。需要日志时取消简报模式，继续使用原来的偏移量。
+- 流水线默认在任务异常结束或批量等待中有任务缺失时停止。收到 `handoffRequired: true` 时立即交还控制权，即使设置了 `continueOnError`。用户确认完成后再提交剩余步骤。
 - `terminal_session` 按 `start`、`send`、`read`、`close` 操作。用返回的 `sessionId` 续用进程，按 `nextOffset` 继续读取。`expectRegex` 可等待提示符，超时会尝试结束进程树，检查 `cleanupConfirmed` 确认结果。
 - `system_inspect` 支持 `overview`、`disk`、`directory`、`file_stat`、`toolchain`、`processes`、`ports` 和 `scheduled_tasks`。受限平台或缺少依赖时请先运行 `npm run doctor`。
 - `edit_file` 与 `batch_edit` 的每项编辑可带 `expectedSha256`。单文件 `verify: true` 回读校验，批量 `verify.command` 需要执行权限。批量校验失败默认回滚，发现并发修改时保留现场。用 `fs_manage` 的 `list_checkpoints` 查看记录，核对后用 `restore_checkpoint` 和 `checkpointId` 手动恢复。
@@ -176,6 +191,8 @@ flowchart LR
 设置 `openapiEnabled: true` 后，同一端口提供 `GET <authorizedBase>/openapi.json` 和 `POST <authorizedBase>/rest/<toolName>`。POST 正文直接传工具参数的 JSON 对象。基础路径沿用传统密钥路径、OAuth 的 `/mcp` 或独立客户端路径。携带 Origin 的请求只允许 `allowedOrigins` 中的精确来源。额度面板仍在基础路径下的 `/quota`，独立客户端需要显式设置 `quotaPanelEnabled: true`。在 OAuth 模式可通过 `POST /oauth/revoke` 撤销授权。
 
 仅在需要外部工具时设置 `mcpHub.enabled: true`，并在 `mcpHub.servers` 配置受信进程的 `command` 和 `args`，或用 `mcpHub.configFiles` 指定含 `mcpServers` 的受信配置文件。`mcp_hub` 提供 `catalog`、`tools`、`call` 和 `reconnect`，完整启用后共 55 个工具。请勿让不受信的项目改写启动命令或配置文件。
+
+修正外部服务配置后，调用 `mcp_hub` 并传入 `{"action":"reconnect","server":"sample"}` 可立即重连指定服务。省略 `server` 会回收当前调用方的全部连接并重置失败计数，下次使用时按需连接。有请求正在执行时，请等待请求结束再重置。
 
 ## 54 个内置工具完整速查表
 
@@ -550,7 +567,7 @@ npm run doctor
 
 ## 更新日志
 
-当前本地候选版本为 **v1.2.0**，完整记录请查看 [`CHANGELOG.md`](./CHANGELOG.md)。
+当前版本为 [**v1.3.0**](https://github.com/whishi47/gemini-pilot-hub/releases/tag/v1.3.0)。配置变化和旧任务的查看方式见[升级说明](./CHANGELOG.md#升级说明)。
 
 ---
 

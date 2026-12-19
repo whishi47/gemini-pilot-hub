@@ -9,7 +9,7 @@
 An open-source MCP server for editing code, running tests, debugging your browser, and coordinating local agents from a Gemini chat.
 
 <p>
-  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-v1.2.0-2563eb?style=flat-square" alt="Version v1.2.0" /></a>
+  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-v1.3.0-2563eb?style=flat-square" alt="Version v1.3.0" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-16a34a?style=flat-square" alt="License AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0ea5e9?style=flat-square" alt="Cross Platform" />
@@ -152,11 +152,26 @@ The default catalog contains 54 tools. Limit `allowedRoots` in `core/config.json
 | `browser` | 3 | Browser controls and human assistance |
 | `mcp_hub` | 1 | Optional external stdio aggregation, disabled by default |
 
-An empty `enabledToolGroups` array leaves groups unrestricted. Key `clientPaths` by independent random paths. Give each entry a unique `clientId` and `bearerToken`, a `securityProfile` and an `enabledToolGroups` list. Clients can only narrow global permissions. `local_memory` and `project_bootstrap` use private client memory. Explicitly set `scope: "handoff"` in the memory tool to exchange handoff notes.
+Give each `clientPaths` entry a random path, a unique lowercase `clientId` and a separate `bearerToken`. Merge these fields into an existing client entry to let a reviewer list, search and read files in one project. Replace the sample directory with your project path.
+
+```json
+{
+  "securityProfile": "readonly",
+  "allowedRoots": ["D:/projects/review"],
+  "enabledToolGroups": ["core"],
+  "enabledTools": ["list_dir", "grep_search", "read_file"]
+}
+```
+
+- Global and client tool lists and groups intersect. Omit `enabledTools` to keep group defaults. An empty `enabledTools` disables every tool, while an empty `enabledToolGroups` leaves groups unrestricted.
+- Omit client `allowedRoots` to inherit global roots. An empty array denies file access. Use absolute paths. Files and link targets must satisfy both scopes. Client limits still apply when global `allowAllPaths` is true. Run `npm run doctor` to check the configuration.
+- `local_memory` and `project_bootstrap` use private memory for each client path. Select `scope: "handoff"` to share notes. Commands, terminals and external programs run with the host account's permissions. See [Security](./SECURITY.md).
 
 ### Common workflows
 
 - `run_pipeline` accepts 1–15 `steps` with `tool`, `arguments` and an optional `id`. Use `{{steps.read.text}}` for the result of a step named `read`. Each step runs through policy checks. One invocation counts toward the call limit and all writes count toward the byte limit. The pipeline stops on error by default. Set `returnAllSteps` and `maxOutputChars` to control the response.
+- Pass `summaryOnly: true` to `get_task_status` or `wait_task` for status, timing, exit codes and output character counts. It takes precedence over `raw` and omits logs and new cursors. Request logs later using your original offsets.
+- Failed tasks and missing IDs in batch waits stop the pipeline by default. A manual handoff immediately returns `handoffRequired: true` even with `continueOnError`. Submit the remaining steps once the user confirms.
 - Use `start`, `send`, `read` and `close` in `terminal_session`. Keep the returned `sessionId` and resume at `nextOffset`. Use `expectRegex` to await a prompt. Check `cleanupConfirmed` after a timeout.
 - `system_inspect` supports `overview`, `disk`, `directory`, `file_stat`, `toolchain`, `processes`, `ports` and `scheduled_tasks`. Run `npm run doctor` to check local prerequisites.
 - Supply `expectedSha256` to `edit_file` or each `batch_edit` entry. Single-file `verify: true` reads back the result. Batch `verify.command` requires execution privileges. Failed batch verification rolls back by default unless another writer changed the files. Review `fs_manage` with `list_checkpoints` before using `restore_checkpoint` with a `checkpointId`.
@@ -170,6 +185,8 @@ An empty `enabledToolGroups` array leaves groups unrestricted. Key `clientPaths`
 Set `openapiEnabled: true` for `GET <authorizedBase>/openapi.json` and `POST <authorizedBase>/rest/<toolName>` on the existing port. Send a JSON object of tool arguments. Use the legacy secret path, OAuth `/mcp` or the client path as the base. Requests carrying Origin require an exact match in `allowedOrigins`. The quota panel remains at `/quota` under that base. Independent clients require `quotaPanelEnabled: true`. OAuth grants can be revoked with `POST /oauth/revoke`.
 
 For external tools, enable `mcpHub.enabled` and configure trusted `command` and `args` entries in `mcpHub.servers` or point `mcpHub.configFiles` at trusted files containing `mcpServers`. The optional `mcp_hub` tool supports `catalog`, `tools`, `call` and `reconnect`, bringing the unrestricted count to 55. Keep these launch settings outside untrusted writable project directories.
+
+After fixing a server configuration, call `mcp_hub` with `{"action":"reconnect","server":"sample"}` to reconnect immediately. Omit `server` to close this caller's connections and clear failure counters. Connections restart on demand. If the caller has any requests in progress, wait for them to finish before resetting.
 
 ## Complete 54 Built-in Tools Reference
 
@@ -457,7 +474,7 @@ npm run doctor
 
 ## Changelog
 
-The current release candidate is **v1.2.0**. See [`CHANGELOG.md`](./CHANGELOG.md) for the complete record.
+The current release is [**v1.3.0**](https://github.com/whishi47/gemini-pilot-hub/releases/tag/v1.3.0). Finish active jobs before upgrading. Older jobs without an owner remain available through local stdio. Installations with an `agents` section must explicitly enable `agy` or `gemini` for their dedicated dispatch tools. See the [changelog](./CHANGELOG.md).
 
 ---
 

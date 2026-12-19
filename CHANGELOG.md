@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.0] - 2026-12-19
+
+- 支持用 `enabledTools` 指定可用工具，并为每个 `clientPaths` 入口设置独立的 `allowedRoots`。工具列表、OpenAPI、直接调用和流水线使用同一套授权规则。`npm run doctor` 可检查配置错误，无需显示路径和凭据。
+- `get_task_status` 和 `wait_task` 新增 `summaryOnly: true`。单项和批量轮询都可以只取状态、时间、退出码及输出字符数，保留日志供后续读取。
+- 流水线默认在任务失败、超时、取消、失去进程、异常退出或批量等待缺少任务时停止。需要人工操作时立即返回 `handoffRequired: true`。修正自定义 Agent 参数中占位符和美元符号的处理。
+- `mcp_hub` 支持按调用方重置连接和熔断计数。省略 `server` 时回收该调用方的闲置连接，下次使用时再启动。指定服务时立即重连。
+- 扩展浏览器与桌面工具的文件路径检查，校验后台进程的默认工作目录。加强检索结果与带行号文本的凭据脱敏，保护浏览器凭据库的事务文件，修复并发截短日志时读取多余字节的问题。
+
+### 升级说明
+
+- 沿用现有端口、额度面板、HUD 和 54 个默认工具。未设置 `enabledTools` 时沿用原有工具组。显式设置 `enabledTools: []` 会关闭全部工具，客户端 `allowedRoots: []` 会拒绝所有受目录策略控制的文件访问。
+- 独立路径、OAuth 客户端和共享 HTTP 入口分别管理任务。升级前缺少归属记录的任务只在本机 stdio 入口可见。建议等待现有任务结束后再切换服务。
+- 设置了 `agents` 的安装需显式启用 `agents.agy.enabled` 或 `agents.gemini.enabled` 才可使用相应的专用派发入口。未配置 `agents` 的旧安装沿用原有预设。`disableShell` 同时限制桌面组合操作、录制和回放。
+
 ## [1.2.0] - 2026-12-12
 
 - 默认提供 54 个工具。新增 `run_pipeline`、`terminal_session`、`system_inspect`，补齐 `browser_ask_user` 的人工接管提示。可选 `mcp_hub` 启用后提供第 55 个工具。
