@@ -51,6 +51,23 @@ export function createMcpHubManager() {
         failures.set(key, {count, until: Date.now() + 60000});
     }
 
+    /** 全量恢复仅回收当前主体的闲置进程，下一次实际调用时再启动所需服务。 */
+    async function resetOwner(owner) {
+        const owned = key => JSON.parse(key)[0] === owner;
+        // 忙碌时整个操作都拒绝，避免只重置一部分连接或打断在途调用。
+        if ([...pending].some(owned)) { throw new Error("外部服务正忙"); }
+        const active = [...connections].filter(([key]) => owned(key));
+        const failedKeys = [...failures.keys()].filter(owned);
+        for (const [key] of active) { pending.add(key); }
+        try {
+            await Promise.all(active.map(([key, item]) => close(key, item)));
+            for (const key of failedKeys) { failures.delete(key); }
+            return {ok:true, closed:active.length, reset:failedKeys.length};
+        } finally {
+            for (const [key] of active) { pending.delete(key); }
+        }
+    }
+
     async function connect(key, spec, config, signature, resolvePath) {
         const args = spec.args ?? [];
         // 本机命令固定在受信配置；通过 SDK 默认白名单继承最小环境。
@@ -91,11 +108,13 @@ export function createMcpHubManager() {
         }
     }
 
-    /** catalog 不启动进程，tools 读取工具目录，call 直接调用已配置的外部工具。 */
+    /** 按主体管理服务目录、工具调用和重连，省略服务名时仅重置当前主体的连接与失败计数。 */
     async function run(config, owner, args, resolvePath, signal) {
         if (config?.enabled !== true || process.env.GEMINI_PILOT_CHILD === "1") {
             throw new Error("外部 MCP 聚合未启用或禁止递归");
         }
+        // 本地配置损坏或服务已移除时也能关闭旧连接，空字符串仍视为错误的服务名。
+        if (args.action === "reconnect" && args.server === undefined) { return resetOwner(owner); }
         const entries = catalog(config, resolvePath);
         if (args.action === "catalog") { return {ok:true, servers:[...entries.keys()]}; }
         const spec = entries.get(args.server);
@@ -104,10 +123,11 @@ export function createMcpHubManager() {
         if (args.action === "call" && !args.tool) { throw new Error("缺少外部工具名"); }
         const key = JSON.stringify([owner, args.server]);
         const signature = createHash("sha256").update(JSON.stringify(spec)).digest("hex");
-        const last = failures.get(key);
-        // 重连也受熔断限制，避免失败后反复创建子进程。
-        if (last?.count >= 3 && last.until > Date.now()) { throw new Error("外部服务熔断中，请稍后重试"); }
         if (pending.has(key)) { throw new Error("外部服务正忙"); }
+        // 显式重连允许修正配置后立即重试，普通发现和调用仍遵守熔断窗口。
+        if (args.action === "reconnect") { failures.delete(key); }
+        const last = failures.get(key);
+        if (last?.count >= 3 && last.until > Date.now()) { throw new Error("外部服务熔断中，请稍后重试"); }
         let item = connections.get(key);
         if (!item && connections.size + pending.size >= 16) { throw new Error("连接数达到上限"); }
         pending.add(key);

@@ -11,7 +11,7 @@ export function registerMcpHubTools(server) {
     const { z, mcpCallContext, recordAudit, configProxy, resolveAllowedPath } = getAppContext();
     defineTool(server, {
         name: "mcp_hub",
-        description: "查看已启用的外部 stdio MCP 服务目录，列出或调用工具。",
+        description: "查看或调用外部 stdio MCP 工具。reconnect 指定 server 时立即重连，省略时回收当前客户端的连接并重置熔断，下次调用时按需连接。",
         inputSchema: {
             action:z.enum(["catalog","tools","call","reconnect"]).default("catalog"),
             server:z.string().max(80).optional(), tool:z.string().max(200).optional(),
