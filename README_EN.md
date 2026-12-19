@@ -9,7 +9,7 @@
 An open-source MCP server for editing code, running tests, debugging your browser, and coordinating local agents from a Gemini chat.
 
 <p>
-  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-v1.3.0-2563eb?style=flat-square" alt="Version v1.3.0" /></a>
+  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-v1.3.1-2563eb?style=flat-square" alt="Version v1.3.1" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-16a34a?style=flat-square" alt="License AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0ea5e9?style=flat-square" alt="Cross Platform" />
@@ -474,7 +474,7 @@ npm run doctor
 
 ## Changelog
 
-The current release is [**v1.3.0**](https://github.com/whishi47/gemini-pilot-hub/releases/tag/v1.3.0). Finish active jobs before upgrading. Older jobs without an owner remain available through local stdio. Installations with an `agents` section must explicitly enable `agy` or `gemini` for their dedicated dispatch tools. See the [changelog](./CHANGELOG.md).
+The current release is [**v1.3.1**](https://github.com/whishi47/gemini-pilot-hub/releases/tag/v1.3.1). Finish active jobs before upgrading. Older jobs without an owner remain available through local stdio. Installations with an `agents` section must explicitly enable `agy` or `gemini` for their dedicated dispatch tools. See the [changelog](./CHANGELOG.md).
 
 ---
 

@@ -9,7 +9,7 @@
 通过开源 MCP 服务，在 Gemini 对话中读写代码、运行测试、调试浏览器和调度本地 Agent。
 
 <p>
-  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-v1.3.0-2563eb?style=flat-square" alt="Version v1.3.0" /></a>
+  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/version-v1.3.1-2563eb?style=flat-square" alt="Version v1.3.1" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-16a34a?style=flat-square" alt="License AGPL-3.0-only" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0ea5e9?style=flat-square" alt="Cross Platform" />
@@ -567,7 +567,7 @@ npm run doctor
 
 ## 更新日志
 
-当前版本为 [**v1.3.0**](https://github.com/whishi47/gemini-pilot-hub/releases/tag/v1.3.0)。配置变化和旧任务的查看方式见[升级说明](./CHANGELOG.md#升级说明)。
+当前版本为 [**v1.3.1**](https://github.com/whishi47/gemini-pilot-hub/releases/tag/v1.3.1)。配置变化和旧任务的查看方式见[升级说明](./CHANGELOG.md#升级说明)。
 
 ---
 
