@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -35,6 +36,23 @@ test("两个 stdio 实例共享写入回执，并发提交后重试不重复追�
     }
     assert.match(fs.readFileSync(filePath,"utf8"), /^once(?:leftright|rightleft)$/);
     assert.deepEqual(fs.readdirSync(path.join(root,"edit_backups",".write-locks")), []);
+    // 独立的 stdio 实例不参与 HTTP 授权，也不能竞争创建 PIN 状态文件。
+    assert.deepEqual(fs.readdirSync(root).filter(name => name.startsWith("oauth-state.json")), []);
+});
+
+test("显式查看 OAuth PIN 时不受默认 stdio 传输方式影响", t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "pilot-pin-cli-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(root, "config.json"), JSON.stringify({ disableUpdateCheck: true }));
+    const entry = fileURLToPath(new URL("../core/mcp-server.mjs", import.meta.url));
+    const result = spawnSync(process.execPath, [entry, "--oauth-pin"], {
+        env: { ...process.env, GEMINI_PILOT_DATA_DIR: root, MCP_TRANSPORT: "stdio" },
+        encoding: "utf8", windowsHide: true, timeout: 15000
+    });
+    assert.equal(result.status, 0);
+    const { pin } = JSON.parse(fs.readFileSync(path.join(root, "oauth-state.json"), "utf8"));
+    // 校验 CLI 与文件使用同一条记录，避免断言失败时打印实际 PIN。
+    assert.ok(pin.plain && result.stdout.includes(pin.plain));
 });
 
 test("真实 stdio 入口验证默认与可选清单、回滚和重启后追加去重", async t => {

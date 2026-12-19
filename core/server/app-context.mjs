@@ -84,11 +84,13 @@ function currentFileOwner() {
   return crypto.createHash("sha256").update(principal).digest("hex");
 }
 const fileReceipts = startReceiptLedger({ dataDir: DATA_DIR, currentOwner: currentFileOwner });
-const oauth2 = startOAuthGate({
+// 多个 stdio 实例可共用数据目录，只有 HTTP 服务和显式查 PIN 的命令需要初始化授权文件。
+const needsOAuth = !IS_STDIO_MODE || process.argv.includes("--oauth-pin");
+const oauth2 = needsOAuth ? startOAuthGate({
   dataDir: DATA_DIR,
   getConfig: () => config,
   onAudit: (tool, detail, meta) => auditLogger.log(tool, detail, meta)
-});
+}) : null;
 
 attachDesktopBridge(config.cuaDriverPath);
 attachBrowserBridge({
