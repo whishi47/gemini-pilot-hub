@@ -5,6 +5,7 @@ import fs from "node:fs";
 const STREAM_CHUNK_BYTES = 256 * 1024;
 const MAX_SCAN_LIMIT_BYTES = 16 * 1024 * 1024;
 
+/** 按实际读取的字节数提取尾部非空行，避免并发截短日志时返回缓冲区尾部数据。 */
 export function sliceTailLines(filePath, lineCount, maxTailBytes = 512 * 1024) {
   const info = fs.statSync(filePath);
   if (info.size === 0) return [];
@@ -13,13 +14,14 @@ export function sliceTailLines(filePath, lineCount, maxTailBytes = 512 * 1024) {
   const offset = info.size - byteLen;
   const buffer = Buffer.allocUnsafe(byteLen);
   const fd = fs.openSync(filePath, "r");
+  let bytesRead;
   try {
-    fs.readSync(fd, buffer, 0, byteLen, offset);
+    bytesRead = fs.readSync(fd, buffer, 0, byteLen, offset);
   } finally {
     fs.closeSync(fd);
   }
 
-  let content = buffer.toString("utf8");
+  let content = buffer.toString("utf8", 0, bytesRead);
   if (offset > 0) {
     const nlPos = content.indexOf("\n");
     if (nlPos >= 0) content = content.slice(nlPos + 1);

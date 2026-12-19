@@ -3,6 +3,10 @@
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const BATCH_TOOLS = new Set(["batch_read", "batch_search", "batch_outline", "batch_edit"]);
+// 仅任务查询和等待结果使用任务终态，取消请求自身成功时不应判为失败。
+const TASK_RESULTS = new Set(["get_task_status", "wait_task"]);
+// 已结束但没有可供后续步骤采用的成功结果。
+const FAILED_TASK_STATES = new Set(["failed", "timeout", "cancelled", "orphaned", "not_found"]);
 const STEP_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 function isStepReference(value) {
@@ -73,9 +77,20 @@ function textAndJson(result) {
   return { text, json, media };
 }
 
+function failedTask(task) {
+  const abnormalExit = typeof task?.exitCode === "number" && task.exitCode !== 0;
+  return abnormalExit || FAILED_TASK_STATES.has(task?.status);
+}
+
 function semanticFailure(tool, json) {
   if (!json || typeof json !== "object" || Array.isArray(json)) return false;
   if (json.ok === false || json.allPassed === false) return true;
+  // 批量等待可能同时包含完成、失败和缺失任务，不能用完成数量判断是否成功。
+  if (TASK_RESULTS.has(tool)) {
+    const missing = Array.isArray(json.missingIds) && json.missingIds.length > 0;
+    const batchFailed = Array.isArray(json.tasks) && json.tasks.some(failedTask);
+    return missing || batchFailed || failedTask(json);
+  }
   return BATCH_TOOLS.has(tool)
     && Array.isArray(json.results)
     && json.results.length > 0
@@ -172,6 +187,7 @@ export async function runPipeline({
   const mediaBlocks = [];
   let lastText = "";
   let failed = false;
+  let handoffRequired = false;
   let firstPolicyFailure;
   let invokedSteps = 0;
   const maxMedia = 8;
@@ -216,7 +232,8 @@ export async function runPipeline({
       result = { content: [{ type: "text", text: `[流水线步骤异常] ${error?.message || error}` }], isError: true };
     }
     const parsed = textAndJson(result);
-    const ok = !result?.isError && !semanticFailure(tool, parsed.json);
+    handoffRequired = tool === "browser_ask_user" && parsed.json?.handoffRequired === true;
+    const ok = !result?.isError && !handoffRequired && !semanticFailure(tool, parsed.json);
     const mediaTypes = parsed.media.map((block) => block.mimeType || block.type || "unknown");
     const record = { text: parsed.text, json: parsed.json, ok };
     stepMap.set(String(index), record);
@@ -237,6 +254,8 @@ export async function runPipeline({
     }
     if (!ok) {
       failed = true;
+      // 需要人工确认时必须交还控制权，继续处理普通错误的选项不构成人工确认。
+      if (handoffRequired) { break; }
       if (stopOnError && !step.continueOnError) break;
     }
   }
@@ -252,6 +271,7 @@ export async function runPipeline({
     });
     return JSON.stringify({
       ok: !failed,
+      ...(handoffRequired ? { handoffRequired: true } : {}),
       completedSteps: summaries.filter((item) => item.ok).length,
       executedSteps: summaries.length,
       invokedSteps,

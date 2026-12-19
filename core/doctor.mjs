@@ -4,7 +4,31 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { inspectToolchain } from "./runtime/system-inspect.mjs";
-import { TOOL_GROUPS } from "./tools/tool-groups.mjs";
+import { isClientRoot } from "./security.mjs";
+import { resolveClientPolicy } from "./server/openapi-entry.mjs";
+import { getToolGroup, TOOL_GROUPS } from "./tools/tool-groups.mjs";
+
+function validList(list, accepts) {
+    return list === undefined || (Array.isArray(list) && list.every(accepts));
+}
+
+const knownGroup = name => typeof name === "string" && Object.hasOwn(TOOL_GROUPS, name.trim().toLowerCase());
+const knownTool = name => typeof name === "string" && Boolean(getToolGroup(name));
+const validProfile = profile => profile === undefined || ["standard", "readonly", "power"].includes(profile);
+
+function validClients(cfg) {
+    const { clientPaths } = cfg;
+    if (clientPaths === undefined) { return true; }
+    // 复用网关的身份与路径冲突判断，避免诊断结果包含真实路由或凭据。
+    if (!clientPaths || typeof clientPaths !== "object" || Array.isArray(clientPaths)) { return false; }
+    return Object.entries(clientPaths).every(([route, policy]) => {
+        const match = resolveClientPolicy(route, cfg.authMode, cfg);
+        if (!match?.policy || match.policy !== policy) { return false; }
+        const toolsValid = validList(policy.enabledToolGroups, knownGroup) && validList(policy.enabledTools, knownTool);
+        const rootsValid = validList(policy.allowedRoots, dir => isClientRoot(dir) && fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory());
+        return toolsValid && rootsValid && validProfile(policy.securityProfile);
+    });
+}
 
 /** 只读检查当前环境、安装依赖和配置，输出不包含令牌、用户路径或连接地址。 */
 export async function runDoctor() {
@@ -24,8 +48,10 @@ export async function runDoctor() {
             const cfg = JSON.parse(fs.readFileSync(configPath, "utf8").replace(/^\uFEFF/, ""));
             checks.roots = cfg.allowAllPaths === true || Boolean(cfg.allowedRoots?.length && cfg.allowedRoots.every(p => fs.existsSync(p)));
             checks.auth = cfg.authMode === "oauth2" || Boolean(cfg.secretPath && !cfg.secretPath.includes("REPLACE_"));
-            checks.profile = ["standard", "readonly", "power"].includes(cfg.securityProfile === undefined ? "power" : cfg.securityProfile);
-            checks.groups = (cfg.enabledToolGroups ?? []).every(name => Object.hasOwn(TOOL_GROUPS, name));
+            checks.profile = validProfile(cfg.securityProfile);
+            checks.groups = validList(cfg.enabledToolGroups, knownGroup);
+            checks.tools = validList(cfg.enabledTools, knownTool);
+            checks.clients = validClients(cfg);
         } catch { checks.config = false; }
     }
     return { ok: Object.values(checks).every(Boolean), platform: process.platform, version: process.version,

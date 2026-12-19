@@ -3,6 +3,7 @@
 import { getAppContext } from "../server/app-context.mjs";
 import { defineTool, replyError, replyJson, replyText } from "./toolkit.mjs";
 
+/** 注册命令、进程与项目检查工具，工作目录按当前请求主体授权。 */
 export function registerExecTools(server) {
   const ctx = getAppContext();
   const {
@@ -173,7 +174,8 @@ export function registerExecTools(server) {
         }
         if (action === "start_detached") {
           if (!commandLine) return replyError("manage_process", "commandLine is required for start_detached");
-          const workDir = cwd ? resolveAllowedPath(cwd) : DEFAULT_CWD;
+          // 全局默认工作目录可能在当前客户端的项目范围之外。
+          const workDir = resolveAllowedPath(cwd || DEFAULT_CWD);
           if (!IS_WIN) {
             const shellExe = fs.existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
             const child = spawn(shellExe, ["-c", commandLine], { cwd: workDir, detached: true, stdio: "ignore" });

@@ -142,26 +142,20 @@ export function detectGeminiCliAuth(cfg, userHome) {
   };
 }
 
+/** 仅展开配置模板本身的占位符，用户输入中的模板示例和替换符按原文传给 CLI。 */
 export function interpolateTemplateArgs(templates, { prompt, cwd, model, modelFlag, extraArgs = [] }) {
   let promptInserted = false;
   let modelInserted = false;
   const result = [];
+  const values = { prompt, cwd, model };
 
   for (const raw of templates) {
-    let token = String(raw);
-    if (token.includes("{{prompt}}")) {
-      promptInserted = true;
-      token = token.replaceAll("{{prompt}}", prompt);
-    }
-    if (token.includes("{{cwd}}")) {
-      token = token.replaceAll("{{cwd}}", cwd);
-    }
-    if (token.includes("{{model}}")) {
-      modelInserted = true;
-      if (!model) continue;
-      token = token.replaceAll("{{model}}", model);
-    }
-    result.push(token);
+    const token = String(raw);
+    // 未选择模型时省略模型参数，同时确保被省略的参数不吞掉任务正文。
+    if (!model && token.includes("{{model}}")) { continue; }
+    promptInserted ||= token.includes("{{prompt}}");
+    modelInserted ||= token.includes("{{model}}");
+    result.push(token.replace(/\{\{(prompt|cwd|model)\}\}/g, (_, key) => values[key]));
   }
 
   if (model && modelFlag && !modelInserted) result.push(modelFlag, model);
@@ -170,6 +164,7 @@ export function interpolateTemplateArgs(templates, { prompt, cwd, model, modelFl
   return result;
 }
 
+/** 统一解析内置和自定义 Agent 的启用状态、命令模板及受管任务。 */
 export class AgentDispatcher {
   constructor({
     userHome,
@@ -194,12 +189,18 @@ export class AgentDispatcher {
     this.presets = createBuiltinAgentSpecs(localAppData);
   }
 
+  /** 专用入口和通用派发共用同一开关，只有不含 agents 的旧配置才继承预设。 */
+  isBuiltinEnabled(agentId, liveCfg) {
+    const enabled = liveCfg.agents?.[agentId]?.enabled;
+    return Object.hasOwn(liveCfg, "agents") ? enabled === true : Boolean(this.presets[agentId]?.defaultEnabledLegacy);
+  }
+
+  /** 按本地配置和可执行文件探测结果构建当前 Agent 清单。 */
   buildRegistry() {
     const liveCfg = this.readConfig();
     const configured = (liveCfg.agents && typeof liveCfg.agents === "object" && !Array.isArray(liveCfg.agents))
       ? liveCfg.agents
       : {};
-    const explicitAgents = Object.prototype.hasOwnProperty.call(liveCfg || {}, "agents");
     const entries = {};
 
     for (const [agentId, spec] of Object.entries(this.presets)) {
@@ -224,9 +225,7 @@ export class AgentDispatcher {
         resolvedCommand = this.locator.resolveNewestGlob(spec.globCandidates);
       }
 
-      const enabled = typeof override.enabled === "boolean"
-        ? override.enabled
-        : (!explicitAgents && Boolean(spec.defaultEnabledLegacy));
+      const enabled = this.isBuiltinEnabled(agentId, liveCfg);
       const fallbackModel = agentId === "agy"
         ? (liveCfg.agyStandardModel || "")
         : (agentId === "gemini" ? (liveCfg.geminiCliDefaultModel || "") : "");

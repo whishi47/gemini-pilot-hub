@@ -23,6 +23,7 @@ const MASK_RULES = [
   ["google_key", /\bAIza[0-9A-Za-z_-]{35}\b/g, () => "[REDACTED:google_key]"],
   ["github_token", /\b(?:gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{30,})\b/g, () => "[REDACTED:github_token]"],
   ["npm_token", /\bnpm_[A-Za-z0-9]{20,}\b/g, () => "[REDACTED:npm_token]"],
+  ["sendgrid_key", /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g, () => "[REDACTED:sendgrid_key]"],
   ["oauth_token", /\bgmh_(?:at|rt)_[A-Za-z0-9_-]{24,}\b/g, () => "[REDACTED:oauth_token]"],
   ["secret_path", /\/mcp-[0-9a-f]{24,}\b/gi, () => "/mcp-[REDACTED:secret_path]"],
   ["aws_key", /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, () => "[REDACTED:aws_key]"],
@@ -32,19 +33,22 @@ const MASK_RULES = [
   ["bearer", /(\bBearer\s+)([A-Za-z0-9._~+/-]{20,}=*)/gi, (_m, prefix, value) => PLACEHOLDER_PREFIX.test(value) ? `${prefix}${value}` : `${prefix}[REDACTED:bearer]`],
   ["url_password", /((?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^:\s/@]{1,64}:)([^@\s/]{4,128})(@)/gi, (_m, prefix, secret, tail) => PLACEHOLDER_PREFIX.test(secret) ? `${prefix}${secret}${tail}` : `${prefix}[REDACTED:url_password]${tail}`],
   ["quoted_secret", /((?:^|[\s"'`,{])(?:[A-Z0-9_]*(?:API_KEY|SECRET_KEY|ACCESS_TOKEN|REFRESH_TOKEN|AUTH_TOKEN|PRIVATE_KEY|CLIENT_SECRET|BEARER_TOKEN|PASSWORD|PASSWD)|token|secret|bearerToken|secretPath|geminiApiKey|visionGeminiApiKey|geminiCliApiKey)["']?\s*[:=]\s*)(["'])([^\s"'()[\]{}]{12,})(\2)/gim, (_m, prefix, quote, value) => SecretMasker.looksReal(value) ? `${prefix}${quote}[REDACTED:secret_value]${quote}` : _m],
-  ["env_secret", /^([ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]*(?:API_KEY|SECRET_KEY|ACCESS_TOKEN|REFRESH_TOKEN|AUTH_TOKEN|PRIVATE_KEY|CLIENT_SECRET|BEARER_TOKEN|PASSWORD|PASSWD)[ \t]*=[ \t]*)([^\s"'#;,()[\]{}]{12,})([ \t]*(?:#.*)?)$/gm, (_m, prefix, value, suffix) => !value.includes(".") && SecretMasker.looksReal(value) ? `${prefix}[REDACTED:secret_value]${suffix}` : _m],
-  ["yaml_secret", /^([ \t]*(?:-[ \t]+)?(?:[a-z0-9_.-]*(?:api[_-]?key|secret[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|private[_-]?key|client[_-]?secret|bearer[_-]?token|password|passwd)|secret|token)[ \t]*:[ \t]+)([^\s"'#;,()[\]{}]{8,})([ \t]*(?:#.*)?)$/gim, (_m, prefix, value, suffix) => value.startsWith("${") || value.includes("[REDACTED:") ? _m : `${prefix}[REDACTED:secret_value]${suffix}`]
+  // 单读、批读和搜索结果可能带行号、文件名以及上下文分隔符，保留这些定位信息。转义值按原规则处理。
+  ["env_secret", /^((?:(?:[^\r\n]{1,512}?[:-])?\d{1,10}[:-])?[ \t]*(?:export[ \t]+)?[A-Z0-9_]*(?:API_KEY|SECRET_KEY|ACCESS_TOKEN|REFRESH_TOKEN|AUTH_TOKEN|PRIVATE_KEY|CLIENT_SECRET|BEARER_TOKEN|PASSWORD|PASSWD)[ \t]*=[ \t]*)([^\s"'#;,()[\]{}]{12,})([ \t]*(?:#.*)?)$/gm, (_m, prefix, value, suffix) => !value.includes(".") && SecretMasker.looksReal(value) ? `${prefix}[REDACTED:secret_value]${suffix}` : _m],
+  ["yaml_secret", /^((?:(?:[^\r\n]{1,512}?[:-])?\d{1,10}[:-])?[ \t]*(?:-[ \t]+)?(?:[a-z0-9_.-]*(?:api[_-]?key|secret[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|private[_-]?key|client[_-]?secret|bearer[_-]?token|password|passwd)|secret|token)[ \t]*:[ \t]+)([^\s"'#;,()[\]{}]{8,})([ \t]*(?:#.*)?)$/gim, (_m, prefix, value, suffix) => value.startsWith("${") || value.includes("[REDACTED:") ? _m : `${prefix}[REDACTED:secret_value]${suffix}`]
 ];
 
-const BROWSER_STORE = /(?:[\\/](?:chrome|chromium|edge|brave|arc|opera|vivaldi)[^\\/]*[\\/]user data[\\/].*(?:login data|cookies|local state|web data|network[\\/]cookies)|[\\/]firefox[\\/]profiles[\\/][^\\/]+[\\/](?:logins\.json|key4\.db|cookies\.sqlite))$/i;
+// 数据库事务文件同样可能包含凭据，限定在常见浏览器配置目录内，避免影响普通项目文件。
+const CHROMIUM_STORE = /\/(?:(?:chrome|chromium|edge|brave|arc|opera|vivaldi)[^/]*\/user data|(?:\.config|library\/application support)\/(?:google\/)?(?:google-chrome|chrome|chromium|microsoft edge|microsoft-edge|bravesoftware\/brave-browser|opera|vivaldi)[^/]*)\/(?:.*\/)?(?:login data(?: for account)?|cookies|local state|web data)(?:-wal|-shm|-journal)?$/i;
+const FIREFOX_STORE = /\/(?:firefox\/profiles|\.mozilla\/firefox)\/[^/]+\/(?:logins\.json|key4\.db|cookies\.sqlite)(?:-wal|-shm|-journal)?$/i;
 
 const WRITE_TOOLS = new Set(["browser_ask_user", "write_file", "edit_file", "batch_edit", "fs_manage", "save_image_asset", "git_action", "cancel_task", "desktop_bring_to_front", "desktop_click", "desktop_drag", "desktop_type_text", "desktop_hotkey", "desktop_scroll", "desktop_run_steps"]);
-const SHELL_TOOLS = new Set(["terminal_session", "mcp_hub", "run_shell", "run_script", "run_checks", "dispatch_antigravity", "dispatch_gemini_cli", "project_diagnostics", "git_action"]);
+const SHELL_TOOLS = new Set(["desktop_run_steps", "terminal_session", "mcp_hub", "run_shell", "run_script", "run_checks", "dispatch_antigravity", "dispatch_gemini_cli", "project_diagnostics", "git_action"]);
 const FS_ACTIONS = new Set(["mkdir", "move", "copy", "delete", "restore_backup", "restore_checkpoint"]);
 const MEMORY_ACTIONS = new Set(["append", "replace_section", "write"]);
 const MAINTENANCE_ACTIONS = new Set(["prune", "purge_tasks", "purge_captures", "purge_backups"]);
 const WINDOW_ACTIONS = new Set(["launch_app", "kill_app", "bring_to_front", "set_window_frame", "invoke_menu", "clipboard_write", "set_config", "set_value", "start_recording", "stop_recording", "replay_trajectory", "run_steps", "run_script"]);
-const WINDOW_SHELL_ACTIONS = new Set(["launch_app", "kill_app", "run_script", "run_steps"]);
+const WINDOW_SHELL_ACTIONS = new Set(["start_recording", "replay_trajectory", "launch_app", "kill_app", "run_script", "run_steps"]);
 const BROWSER_ACTIONS = new Set(["navigate", "click", "type", "select", "dialog", "set_input_files", "download", "pointer", "prepare"]);
 const DEVTOOLS_ACTIONS = new Set(["click", "fill", "fill_form", "type_text", "press_key", "drag", "hover", "upload_file", "handle_dialog", "navigate_page", "new_page", "close_page", "evaluate_script", "resize_page", "emulate"]);
 const PROCESS_ACTIONS = new Set(["start_detached", "stop_pid", "safe_cleanup"]);
@@ -232,16 +236,16 @@ class PathPolicy {
         return { blocked: true, reason: `已拦截敏感凭据旁车文件："${file}"` };
       }
     }
-    if (BROWSER_STORE.test(resolved)) {
+    const browserPath = resolved.replaceAll("\\", "/");
+    if (CHROMIUM_STORE.test(browserPath) || FIREFOX_STORE.test(browserPath)) {
       return { blocked: true, reason: "浏览器凭据与 Cookie 存储访问已被敏感路径防护拦截。" };
     }
     return { blocked: false, reason: null };
   }
 
-  resolve(targetPath, { allowAllPaths = false, allowedRoots = [], sensitivePathGuard = true } = {}) {
-    if (!targetPath || typeof targetPath !== "string") throw new Error("必须提供路径。");
-    const resolved = path.resolve(targetPath);
-    const roots = [...new Set((allowedRoots || []).flatMap((root) => {
+  // 每层授权分别保留配置路径和真实路径，兼容项目目录本身是链接的情况。
+  #expandRoots(allowedRoots) {
+    return [...new Set(allowedRoots.flatMap((root) => {
       const normalized = normalizePath(root);
       const candidates = [normalized];
       const absRoot = path.resolve(root);
@@ -257,11 +261,28 @@ class PathPolicy {
       }
       return candidates;
     }))];
+  }
+
+  /** 文件操作的原始路径和每一处链接目标都须同时满足全局与当前客户端授权。 */
+  resolve(targetPath, { allowAllPaths = false, allowedRoots = [], clientRoots, sensitivePathGuard = true } = {}) {
+    if (!targetPath || typeof targetPath !== "string") throw new Error("必须提供路径。");
+    const resolved = path.resolve(targetPath);
+    const scopes = [];
+    // 全局放开路径时，独立客户端仍可限定自己的项目范围。
+    if (!allowAllPaths) { scopes.push(this.#expandRoots(allowedRoots)); }
+    if (clientRoots !== undefined) {
+      // 禁止将空值、相对路径解析为服务进程的工作目录。
+      if (!Array.isArray(clientRoots) || !clientRoots.every(isClientRoot)) {
+        throw new Error("客户端 allowedRoots 必须是绝对路径数组。");
+      }
+      scopes.push(this.#expandRoots(clientRoots));
+    }
     const insideRoots = (candidate) => {
       const normalized = normalizePath(candidate);
-      return roots.some((root) => normalized === root || normalized.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
+      return scopes.every(roots => roots.some(root =>
+        normalized === root || normalized.startsWith(root.endsWith(path.sep) ? root : root + path.sep)));
     };
-    if (!allowAllPaths && !insideRoots(resolved)) {
+    if (!insideRoots(resolved)) {
       throw new Error(`访问被拒绝："${resolved}" 不在 allowedRoots 内`);
     }
     const assertSafe = (candidate) => {
@@ -291,7 +312,7 @@ class PathPolicy {
       }
       const remainder = segments.slice(index + 1);
       const effective = remainder.length ? path.join(destination, ...remainder) : destination;
-      if (!allowAllPaths && !insideRoots(effective)) {
+      if (!insideRoots(effective)) {
         throw new Error(`访问被拒绝："${resolved}" 经符号链接指向 allowedRoots 之外（${effective}）`);
       }
       assertSafe(effective);
@@ -442,8 +463,10 @@ class AuditTrail {
       const length = Math.min(size, 512 * 1024);
       const buffer = Buffer.allocUnsafe(length);
       const fd = fs.openSync(this.jsonlPath, "r");
-      try { fs.readSync(fd, buffer, 0, length, Math.max(0, size - length)); } finally { fs.closeSync(fd); }
-      const lines = buffer.toString("utf8").split(/\r?\n/).filter(Boolean);
+      // 审计文件可能在 stat 后轮换，只解析实际读取到的记录。
+      let bytesRead;
+      try { bytesRead = fs.readSync(fd, buffer, 0, length, Math.max(0, size - length)); } finally { fs.closeSync(fd); }
+      const lines = buffer.toString("utf8", 0, bytesRead).split(/\r?\n/).filter(Boolean);
       if (size > length && lines.length) lines.shift();
       const filter = String(tool || "").trim().toLowerCase();
       const rows = [];
@@ -613,6 +636,21 @@ export function isLoopbackHttpUrl(rawUrl) {
   }
 }
 
+/** 客户端授权目录必须独立于服务的启动位置，Windows 路径还需指定盘符或共享根。 */
+export function isClientRoot(value) {
+  return typeof value === "string" && path.isAbsolute(value) && !value.includes("\0")
+    && (process.platform !== "win32" || path.parse(value).root.length > 1);
+}
+
+/** 仅缺省时继承全部可见工具，显式空数组或无效类型均不授权。 */
+function intersectTools(globalTools, clientTools) {
+  const lists = [globalTools, clientTools].filter(list => list !== undefined);
+  if (!lists.length) { return undefined; }
+  // 不能用字符串的 includes 做工具名授权。
+  if (!lists.every(Array.isArray)) { return []; }
+  return lists[0].filter(name => typeof name === "string" && lists.every(list => list.includes(name)));
+}
+
 /**
  * 合并全局与客户端策略，只允许客户端进一步收紧权限。
  * @param {object|string} globalPolicy 全局策略或安全档位
@@ -641,6 +679,7 @@ export function mergeMonotonicPolicy(globalPolicy = {}, clientPolicy = {}) {
     pauseWrites: Boolean(global.pauseWrites) || Boolean(client.pauseWrites),
     disableShell: Boolean(global.disableShell) || Boolean(client.disableShell),
     readOnlyMode: Boolean(global.readOnlyMode) || Boolean(client.readOnlyMode),
+    enabledTools: intersectTools(global.enabledTools, client.enabledTools),
     // 空配置代表全部开放，两个白名单无交集则用不可匹配的组显式拒绝。
     enabledToolGroups: globalGroups.length && clientGroups.length && !enabledToolGroups.length
       ? ["!none"] : enabledToolGroups

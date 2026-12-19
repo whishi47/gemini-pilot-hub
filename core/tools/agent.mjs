@@ -3,6 +3,18 @@
 import { getAppContext } from "../server/app-context.mjs";
 import { defineTool, replyError, replyJson, replyText } from "./toolkit.mjs";
 
+/** 简报只返回任务状态和累计字符数，避免回传日志、推进读取游标或额外执行 Git。 */
+function taskSummary(task) {
+  return {
+    id: task.id, status: task.status, exitCode: task.exitCode,
+    startedAt: task.startedAt, finishedAt: task.finishedAt,
+    cleanupPending: task.cleanupPending, cleanupConfirmed: task.cleanupConfirmed,
+    stdoutTotalChars: task.stdoutTotalChars ?? task.stdoutTail?.length ?? 0,
+    stderrTotalChars: task.stderrTotalChars ?? task.stderrTail?.length ?? 0
+  };
+}
+
+/** 注册本地 Agent 派发、任务跟踪与记忆工具，按当前请求身份读取任务。 */
 export function registerAgentTools(server) {
   const ctx = getAppContext();
   const {
@@ -10,6 +22,7 @@ export function registerAgentTools(server) {
   } = ctx;
   const config = ctx.configProxy;
   const updateState = ctx.updateStateProxy;
+  const summaryOnly = z.boolean().default(false).describe("仅返回状态、时间和累计输出字符数，优先于 raw，不返回日志或游标");
   defineTool(server, {
     name: "list_antigravity_conversations",
     description: "列出本机保存的 Antigravity 会话。",
@@ -76,8 +89,10 @@ export function registerAgentTools(server) {
         timeoutSec: z.number().int().min(30).max(1800).optional().default(600).describe("超时秒数")
       },
     run: async ({ prompt, workspaceDir, tier, model, mode, effort, fullPermissions, conversationId, timeoutSec }) => {
-        const resolvedDir = resolveAllowedPath(workspaceDir);
         const liveCfg = readCurrentConfig();
+        // 专用工具同样服从管理员对本地 Agent 的选择。
+        if (!ctx.isBuiltinAgentEnabled("agy", liveCfg)) { return replyError("dispatch_antigravity", "Antigravity 已禁用。"); }
+        const resolvedDir = resolveAllowedPath(workspaceDir);
         recordAudit("dispatch_antigravity", { workspaceDir: resolvedDir, tier, model: model || "(cfg)", mode, effort: effort || null, conversationId, timeoutSec, prompt: prompt.slice(0, 200) });
         return await dispatchAntigravityJob({ prompt, workspaceDir: resolvedDir, tier, model, mode, effort, fullPermissions, conversationId, timeoutSec, liveCfg });
       }
@@ -94,8 +109,10 @@ export function registerAgentTools(server) {
         timeoutSec: z.number().int().min(15).max(900).optional().default(180).describe("超时秒数")
       },
     run: async ({ prompt, workspaceDir, model, timeoutSec }) => {
-        const resolvedDir = resolveAllowedPath(workspaceDir);
         const liveCfg = readCurrentConfig();
+        // 关闭后不探测 CLI 凭据，也不启动外部进程。
+        if (!ctx.isBuiltinAgentEnabled("gemini", liveCfg)) { return replyError("dispatch_gemini_cli", "Gemini CLI 已禁用。"); }
+        const resolvedDir = resolveAllowedPath(workspaceDir);
         recordAudit("dispatch_gemini_cli", { workspaceDir: resolvedDir, model: model || liveCfg.geminiCliDefaultModel || "(cli-default)", timeoutSec, prompt: prompt.slice(0, 200) });
         return await dispatchGeminiCliJob({ prompt, workspaceDir: resolvedDir, model, timeoutSec, liveCfg });
       }
@@ -268,14 +285,17 @@ export function registerAgentTools(server) {
     inputSchema:
       {
         taskId: z.string().describe("任务标识"),
+        summaryOnly,
         raw: z.boolean().optional().default(false).describe("原始输出"),
         stdoutOffset: z.number().int().min(0).optional().default(0).describe("标准输出偏移"),
         stderrOffset: z.number().int().min(0).optional().default(0).describe("标准错误偏移")
       },
-    run: async ({ taskId, raw, stdoutOffset, stderrOffset }) => {
-        recordAudit("get_task_status", { taskId, raw, stdoutOffset, stderrOffset });
+    run: async ({ taskId, raw, summaryOnly, stdoutOffset, stderrOffset }) => {
+        recordAudit("get_task_status", { taskId, raw, summaryOnly, stdoutOffset, stderrOffset });
         const task = fetchTask(taskId);
         if (!task) return replyError("get_task_status", `Task 不存在: ${taskId}`);
+        // 轮询状态不触发日志压缩或 Git 工作区检查。
+        if (summaryOnly) { return replyJson(taskSummary(task)); }
         const outSlice = sliceNewOutput(task.stdoutTail, task.stdoutTotalChars, stdoutOffset);
         const errSlice = sliceNewOutput(task.stderrTail, task.stderrTotalChars, stderrOffset);
         const outRaw = outSlice.text || (stdoutOffset > 0 ? "" : "(no stdout yet)");
@@ -418,6 +438,7 @@ export function registerAgentTools(server) {
         taskId: z.string().optional().describe("任务标识"),
         taskIds: z.array(z.string()).min(1).max(10).optional().describe("任务标识列表"),
         waitMode: z.enum(["any", "all"]).optional().default("any").describe("等待模式"),
+        summaryOnly,
         maxWaitSec: z.number().int().min(1).max(55).optional().default(45).describe("最长等待秒数"),
         pollMs: z.number().int().min(200).max(5000).optional().default(1000),
         raw: z.boolean().optional().default(false),
@@ -429,7 +450,7 @@ export function registerAgentTools(server) {
         })).optional().describe("按任务 ID 保存的独立增量位置"),
         sendInput: z.string().optional().describe("发送输入")
       },
-    run: async ({ taskId, taskIds, waitMode, maxWaitSec, pollMs, raw, offsets, stdoutOffset, stderrOffset, sendInput }) => {
+    run: async ({ taskId, taskIds, waitMode, maxWaitSec, pollMs, raw, summaryOnly, offsets, stdoutOffset, stderrOffset, sendInput }) => {
         const hasMulti = Array.isArray(taskIds) && taskIds.length > 0;
         if (!taskId && !hasMulti) {
           return replyError("wait_task", "Either taskId or taskIds[] is required.");
@@ -441,7 +462,7 @@ export function registerAgentTools(server) {
         // 多任务批量等待路径
         if (hasMulti) {
           const mergedIds = [...new Set([...(taskId ? [taskId] : []), ...taskIds])];
-          recordAudit("wait_task", { taskIds: mergedIds, waitMode, maxWaitSec });
+          recordAudit("wait_task", { taskIds: mergedIds, waitMode, maxWaitSec, summaryOnly });
   
           const readAll = () => mergedIds.map((id) => ({ id, task: fetchTask(id) }));
           let snapshots = readAll();
@@ -472,6 +493,11 @@ export function registerAgentTools(server) {
             }
             if (task.status === "running") runningIds.push(id);
             else completedIds.push(id);
+            // 保留分组结果和缺失编号，避免批量轮询重复传输全部任务日志。
+            if (summaryOnly) {
+              taskSummaries.push(taskSummary(task));
+              continue;
+            }
   
             // 批量等待优先采用每个任务自己的游标，兼容原有统一游标。
             const cursor = offsets?.[id];
@@ -509,7 +535,7 @@ export function registerAgentTools(server) {
         }
   
         // 单任务兼容等待路径
-        recordAudit("wait_task", { taskId, maxWaitSec, hasInput: Boolean(sendInput) });
+        recordAudit("wait_task", { taskId, maxWaitSec, summaryOnly, hasInput: Boolean(sendInput) });
         let task = fetchTask(taskId);
         if (!task) {
           return replyError("wait_task", `Task 不存在: ${taskId}`);
@@ -527,6 +553,13 @@ export function registerAgentTools(server) {
         while (task && task.status === "running" && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, Math.min(pollMs, Math.max(50, deadline - Date.now()))));
           task = fetchTask(taskId);
+        }
+        // 等待期间任务记录可能已清理，沿用首次查询的缺失语义。
+        if (!task) { return replyError("wait_task", `Task 不存在: ${taskId}`); }
+        // 简报仍返回本次等待时长及交互输入受理结果。
+        if (summaryOnly) {
+          return replyJson({ ...taskSummary(task), waitedSec: Math.round((Date.now() - started) / 1000),
+            ...(typeof sendInput === "string" ? { inputSent } : {}) });
         }
         const outSlice = sliceNewOutput(task.stdoutTail, task.stdoutTotalChars, stdoutOffset);
         const errSlice = sliceNewOutput(task.stderrTail, task.stderrTotalChars, stderrOffset);

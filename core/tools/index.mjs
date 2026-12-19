@@ -33,7 +33,10 @@ export function buildToolServer(ctx, requestContext = {}) {
   const available = (name) => {
     // 可选聚合器未开启时同时隐藏列表项和调用入口。
     if (name === "mcp_hub" && config.mcpHub?.enabled !== true) { return false; }
-    return registered.has(name) && isToolEnabledForGroups(name, policy().enabledToolGroups);
+    const {enabledToolGroups, enabledTools} = policy();
+    // 列表、拼写建议、直调和每个流水线步骤共用同一可见范围。
+    if (enabledTools !== undefined && !enabledTools.includes(name)) { return false; }
+    return registered.has(name) && isToolEnabledForGroups(name, enabledToolGroups);
   };
   const rawTool = server.tool.bind(server);
   server.tool = (...args) => {
@@ -189,7 +192,8 @@ export function buildToolServer(ctx, requestContext = {}) {
 
         const parent = mcpCallContext.getStore();
         const parentEvent = parent?.toolName === "run_pipeline" ? parent.event : null;
-        const callCtx = { toolName, detail: null, requestId, principal: requestPrincipal, parentEvent, clientId: requestContext.policy?.clientId };
+        const callCtx = { toolName, detail: null, requestId, principal: requestPrincipal, parentEvent,
+          clientId: requestContext.policy?.clientId, clientRoots: requestContext.policy?.allowedRoots };
         const release = acquireResourceLock(toolName, requestPrincipal);
         // 避免并发操作交叉控制同一个桌面或浏览器。
         if (!release) {

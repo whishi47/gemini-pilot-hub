@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { notifyHandoff } from "../runtime/notify.mjs";
 import { getAppContext } from "../server/app-context.mjs";
-import { defineTool, replyError, replyJson, replyText } from "./toolkit.mjs";
+import { defineTool, replyError, replyJson, replyText, resolveBridgePaths } from "./toolkit.mjs";
 
+/** 注册浏览器桥接和人工接管工具，文件参数在连接驱动前按客户端校验。 */
 export function registerBrowserTools(server) {
   const ctx = getAppContext();
   const {
@@ -47,16 +48,7 @@ export function registerBrowserTools(server) {
         };
         const cuaTool = toolMap[action];
         recordAudit("browser_cua", { action, cuaTool });
-        if (action === "set_input_files") {
-          const uploadPaths = [
-            ...(Array.isArray(args?.files) ? args.files : []),
-            ...(Array.isArray(args?.paths) ? args.paths : []),
-            ...(typeof args?.file === "string" ? [args.file] : []),
-            ...(typeof args?.filePath === "string" ? [args.filePath] : [])
-          ];
-          for (const p of uploadPaths) resolveAllowedPath(String(p));
-        }
-        return await invokeDesktopBridge(cuaTool, args || {}, 60000);
+        return await invokeDesktopBridge(cuaTool, resolveBridgePaths(args, resolveAllowedPath), 60000);
       }
   });
 
@@ -109,14 +101,7 @@ export function registerBrowserTools(server) {
         if (browserUrl && !isLoopbackHttpUrl(browserUrl)) {
           return replyError("browser_devtools", "浏览器调试地址仅允许 http(s)://127.0.0.1、localhost 或 [::1] 回环地址。");
         }
-        if (action === "upload_file") {
-          const uploadPaths = [
-            ...(typeof args?.filePath === "string" ? [args.filePath] : []),
-            ...(typeof args?.path === "string" ? [args.path] : []),
-            ...(Array.isArray(args?.files) ? args.files : [])
-          ];
-          for (const p of uploadPaths) resolveAllowedPath(String(p));
-        }
+        const checkedArgs = resolveBridgePaths(args, resolveAllowedPath);
         if (reconnect || browserUrl) {
           try {
             await reattachBrowserBridge(browserUrl ? { browserUrl } : {});
@@ -127,7 +112,7 @@ export function registerBrowserTools(server) {
             };
           }
         }
-        return await invokeBrowserBridge(action, args || {}, 60000);
+        return await invokeBrowserBridge(action, checkedArgs, 60000);
       }
   });
 

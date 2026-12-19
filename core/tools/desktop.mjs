@@ -1,8 +1,9 @@
 // Gemini Pilot Hub - 模块化 MCP 运行时。
 // SPDX-License-Identifier: AGPL-3.0-only
 import { getAppContext } from "../server/app-context.mjs";
-import { defineTool, replyError, replyJson, replyText } from "./toolkit.mjs";
+import { defineTool, replyError, replyJson, replyText, resolveBridgePaths } from "./toolkit.mjs";
 
+/** 注册桌面操作工具，组合动作在交付驱动前完成路径校验。 */
 export function registerDesktopTools(server) {
   const ctx = getAppContext();
   const {
@@ -218,7 +219,7 @@ export function registerDesktopTools(server) {
       },
     run: async (args) => {
         recordAudit("desktop_run_steps", { stepCount: args.steps.length, app: args.app, pid: args.pid });
-        return await invokeDesktopBridge("run_steps", args, 90000);
+        return await invokeDesktopBridge("run_steps", resolveBridgePaths(args, resolveAllowedPath), 90000);
       }
   });
 
@@ -378,7 +379,7 @@ export function registerDesktopTools(server) {
       },
     run: async ({ action, args }) => {
         recordAudit("desktop_window_control", { action });
-        return await invokeDesktopBridge(action, args || {}, 60000);
+        return await invokeDesktopBridge(action, resolveBridgePaths(args, resolveAllowedPath), 60000);
       }
   });
 

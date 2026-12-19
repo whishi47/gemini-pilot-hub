@@ -109,9 +109,20 @@ const GEMINI_CLI_BIN = config.geminiCliPath || (IS_WIN ? "gemini.cmd" : "gemini"
 
 const loadGuard = startPressureGuard(() => config.loadGuard);
 const binaryLocator = new BinaryLocator(USER_HOME);
+
+/** 独立路径沿用旧 clientId，OAuth 与共享 HTTP 入口使用带命名空间的服务端身份。 */
+function currentTaskOwner() {
+  const active = mcpCallContext.getStore();
+  if (active?.clientId) { return active.clientId; }
+  const principal = active?.principal;
+  // 无归属历史记录仅保留给本机，网络入口不得以缺少 clientId 为由共享任务。
+  if (principal?.startsWith("oauth:") || principal === "legacy:secretPath") { return principal; }
+  return undefined;
+}
+
 const taskRegistry = new TaskRegistry({
   tasksDir: TASKS_DIR,
-  currentOwner: () => mcpCallContext.getStore()?.clientId,
+  currentOwner: currentTaskOwner,
   spillDir: SPILL_DIR,
   getMaxOutputChars: () => config.maxOutputChars || 32000
 });
@@ -147,6 +158,7 @@ function resolveAllowedPath(targetPath) {
   return resolveGuardedPath(targetPath, {
     allowAllPaths: Boolean(config.allowAllPaths),
     allowedRoots: Array.isArray(config.allowedRoots) ? config.allowedRoots : [],
+    clientRoots: mcpCallContext.getStore()?.clientRoots,
     sensitivePathGuard: config.sensitivePathGuard !== false,
     userHome: USER_HOME,
     dataDir: DATA_DIR,
@@ -400,8 +412,14 @@ export const appContext = {
   reapStaleTask: (task) => taskRegistry.markOrphanIfDead(task),
   fetchTask: (id) => {
     const task = taskRegistry.get(id);
-    // 历史任务仅可由原默认入口查看。
-    return (task?.clientId ?? null) === (mcpCallContext.getStore()?.clientId ?? null) ? task : null;
+    // 列表、等待、状态和取消都不能透露其他调用主体的任务是否存在。
+    if (!task || (task.clientId ?? null) !== (currentTaskOwner() ?? null)) { return null; }
+    // 项目授权收紧后，旧任务的输出和 Git 状态也应服从新的目录范围。
+    if (mcpCallContext.getStore()?.clientRoots !== undefined) {
+      try { resolveAllowedPath(task.cwd); }
+      catch { return null; }
+    }
+    return task;
   },
   isProcessLive: checkPidAlive,
   terminateProcessTree: killProcessHierarchy,
@@ -420,6 +438,7 @@ export const appContext = {
   probeGeminiCliAuth: (cfg = config) => detectGeminiCliAuth(cfg, USER_HOME),
   BUILTIN_AGENT_PRESETS: agentDispatcher.presets,
   assembleAgentRegistry: () => agentDispatcher.buildRegistry(),
+  isBuiltinAgentEnabled: (id, cfg) => agentDispatcher.isBuiltinEnabled(id, cfg),
   collectSkillCatalog: (liveCfg = config) => agentDispatcher.scanLocalSkills(liveCfg),
   expandAgentArguments: interpolateTemplateArgs,
   dispatchAntigravityJob: (opts) => agentDispatcher.runAntigravity(opts),

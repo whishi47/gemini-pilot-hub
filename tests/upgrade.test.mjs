@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { checkToolPolicy, isProtectedPath, maskNestedSecrets, maskSecretValues, mergeMonotonicPolicy } from "../core/security.mjs";
+import { checkToolPolicy, isProtectedPath, maskNestedSecrets, maskSecretValues, mergeMonotonicPolicy, startAuditTrail } from "../core/security.mjs";
 import { isToolEnabledForGroups } from "../core/tools/tool-groups.mjs";
 import { applyTextPatch, setupPatchBackupTarget, createCheckpointStore } from "../core/runtime/fs-ops.mjs";
 import { ConfigManager } from "../core/server/config-store.mjs";
 import { writeUtf8File } from "../core/runtime/fs-ops.mjs";
 import { readManyFiles, patchManyFiles, searchManyQueries } from "../core/runtime/batch-ops.mjs";
 import { locatePaths, scanTextMatches } from "../core/runtime/search-ops.mjs";
-import { extractFileLineSlice } from "../core/server/text-reader.mjs";
+import { extractFileLineSlice, sliceTailLines } from "../core/server/text-reader.mjs";
 import { TaskRegistry } from "../core/server/task-registry.mjs";
 
 function fixture(t) {
@@ -44,6 +44,45 @@ test("敏感文件旁车、嵌套对象与 YAML 脱敏", t => {
     const nested = { password: sample };
     assert.ok(!JSON.stringify(maskNestedSecrets({ items: [nested] })).includes(sample));
     assert.ok(!maskSecretValues("  token: " + sample).text.includes(sample));
+});
+
+test("浏览器凭据库及其事务文件在各平台路径下受到保护", t => {
+    const userHome = fixture(t);
+    for (const relative of [
+        "AppData/Local/Google/Chrome/User Data/Default/Login Data For Account-wal",
+        "AppData/Local/Microsoft/Edge/User Data/Default/Network/Cookies-shm",
+        "Library/Application Support/Google/Chrome/Profile 1/Login Data-journal",
+        ".config/chromium/Default/Cookies-wal",
+        ".mozilla/firefox/profile.default/cookies.sqlite-wal",
+        "Library/Application Support/Firefox/Profiles/test/key4.db-shm"
+    ]) {
+        assert.ok(isProtectedPath(path.join(userHome, relative), {userHome}).blocked, relative);
+    }
+    assert.equal(isProtectedPath(path.join(userHome, "project", "cookies.sqlite"), {userHome}).blocked, false);
+});
+
+test("日志文件在打开时被截短，只解析实际读到的字节", t => {
+    const dataDir = fixture(t);
+    const audit = startAuditTrail({dataDir});
+    const file = path.join(dataDir, "audit.jsonl");
+    const row = JSON.stringify({ tool:"fresh", ok:true });
+    fs.writeFileSync(file, row + "\n" + JSON.stringify({tool:"old"}));
+    // 仅模拟操作系统短读，缓冲区尾部仍有内容，能稳定检验解析范围。
+    const read = fs.readSync;
+    t.mock.method(fs, "readSync", (fd, buffer, offset, length, position) => {
+        const bytes = read(fd, buffer, offset, length, position);
+        return position === 0 ? Math.min(bytes, row.length) : bytes;
+    });
+    assert.deepEqual(audit.readRecent().map(item => item.tool), ["fresh"]);
+    assert.deepEqual(sliceTailLines(file, 2), [row]);
+});
+
+test("禁用 Shell 后同样拦截桌面录制、轨迹回放和组合步骤", () => {
+    for (const action of ["start_recording", "replay_trajectory"]) {
+        assert.equal(checkToolPolicy("desktop_window_control", {action}, {disableShell:true}).allowed, false);
+    }
+    assert.equal(checkToolPolicy("desktop_run_steps", {}, {disableShell:true}).allowed, false);
+    assert.equal(checkToolPolicy("desktop_window_control", {action:"get_screen_size"}, {disableShell:true}).allowed, true);
 });
 
 test("拒改非法编码与过期摘要，批量检查点先全量验证再恢复", t => {
